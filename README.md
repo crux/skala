@@ -20,6 +20,13 @@ Skala does nothing more, on purpose.
     make test       # run the unit tests
     make install    # copy Skala.app to ~/Applications
 
+## App icon
+
+The icon is a layered Icon Composer document in `packaging/macos/AppIcon.icon`: an `icon.json` and SVG layers.
+Edit these files as text.
+`make icon-preview` renders the icon in light and dark appearance with Apple's renderer and opens the images.
+`make build` compiles the icon into the app.
+
 ## Stations
 
 On first launch, Skala creates `~/.config/skala/stations.json` from `stations.example.json`.

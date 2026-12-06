@@ -6,6 +6,7 @@ APP     := build/$(APP_NAME).app
 BIN     := $(APP)/Contents/MacOS/$(APP_NAME)
 INSTALL := $(HOME)/Applications/$(APP_NAME).app
 SOURCES := $(wildcard Sources/Skala/*.swift)
+ICON    := $(wildcard packaging/macos/AppIcon.icon/icon.json packaging/macos/AppIcon.icon/Assets/*)
 
 .DEFAULT_GOAL := help
 
@@ -14,8 +15,11 @@ help: ## list the targets
 
 build: $(BIN) ## build build/Skala.app (release build, ad-hoc signed)
 
-$(BIN): Package.swift $(SOURCES) packaging/macos/Info.plist stations.example.json release.env scripts/build-app.sh
+$(BIN): Package.swift $(SOURCES) $(ICON) packaging/macos/Info.plist stations.example.json release.env scripts/build-app.sh
 	scripts/build-app.sh $(VERSION)
+
+icon-preview: ## render the app icon, light and dark, and open it
+	scripts/icon-preview.sh
 
 run: $(BIN) ## build, then run the app in the foreground with its log
 	scripts/run.sh
@@ -31,4 +35,4 @@ $(INSTALL)/Contents/MacOS/$(APP_NAME): $(BIN)
 clean: ## remove the build output
 	rm -rf build .build
 
-.PHONY: help build run test install clean
+.PHONY: help build run test install clean icon-preview

@@ -3,8 +3,9 @@
 # Builds the Swift package in release mode and wraps the binary into
 # build/<APP_NAME>.app, then seals the bundle with an ad-hoc signature.
 #   BUILD  CFBundleVersion (default: VERSION)
-# Uses APP_NAME and BUNDLE_ID from release.env, packaging/macos/Info.plist
-# and stations.example.json. Overwrites the files of an existing bundle.
+# Uses APP_NAME and BUNDLE_ID from release.env, packaging/macos/Info.plist,
+# packaging/macos/AppIcon.icon and stations.example.json. Overwrites the
+# files of an existing bundle.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 . scripts/lib.sh
@@ -31,6 +32,18 @@ pb "Set :CFBundleIdentifier '$BUNDLE_ID'"
 pb "Set :CFBundleExecutable '$APP_NAME'"
 pb "Set :CFBundleShortVersionString '$VERSION'"
 pb "Set :CFBundleVersion '$BUILD'"
+
+# App icon: actool compiles the layered .icon into Assets.car plus an
+# AppIcon.icns fallback, and writes the plist keys that point to them.
+icon_plist="$(mktemp -d)/icon.plist"
+xcrun actool packaging/macos/AppIcon.icon \
+	--compile "$APP/Contents/Resources" \
+	--app-icon AppIcon \
+	--platform macosx --target-device mac \
+	--minimum-deployment-target "$(pb 'Print :LSMinimumSystemVersion')" \
+	--output-partial-info-plist "$icon_plist" \
+	--errors --warnings --output-format human-readable-text >/dev/null
+pb "Merge $icon_plist"
 
 # Seal the bundle after the last edit.
 codesign --force --sign - "$APP"
