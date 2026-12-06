@@ -1,0 +1,29 @@
+import SwiftUI
+
+@main
+struct SkalaApp: App {
+    @NSApplicationDelegateAdaptor(AppDelegate.self) private var app
+
+    var body: some Scene {
+        MenuBarExtra {
+            MenuContent(stations: app.stations, player: app.player)
+        } label: {
+            MenuLabel(player: app.player)
+        }
+        .menuBarExtraStyle(.menu)
+    }
+}
+
+/// Owns the model from launch on. SwiftUI builds the menu content only when
+/// the menu opens, but the media keys must work before that.
+final class AppDelegate: NSObject, NSApplicationDelegate {
+    let stations = StationList()
+    let player = Player()
+    private var nowPlaying: NowPlaying?
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        stations.onReload = { [player] in player.adopt($0) }
+        stations.start()
+        nowPlaying = NowPlaying(player: player, stations: stations)
+    }
+}

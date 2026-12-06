@@ -1,0 +1,13 @@
+{
+  "stations": [
+    {
+      "name": "ByteFM",
+      "url": "https://streams.byte.fm/live/mp3-128/"
+    },
+    {
+      "name": "radioeins",
+      "url": "https://dispatcher.rndfnk.com/rbb/radioeins/live/mp3/128/stream.mp3",
+      "ignoreTitles": ["radioeins vom rbb", "nur für Erwachsene", "www.radioeins.de"]
+    }
+  ]
+}

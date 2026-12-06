@@ -1,0 +1,76 @@
+import MediaPlayer
+import Observation
+
+/// Connects the player to Control Center, the media keys and the headphone buttons.
+/// Next and previous step through the station list.
+final class NowPlaying {
+    private let player: Player
+    private let stations: StationList
+
+    init(player: Player, stations: StationList) {
+        self.player = player
+        self.stations = stations
+        registerCommands()
+        track()
+    }
+
+    private func registerCommands() {
+        let commands = MPRemoteCommandCenter.shared()
+        handle(commands.togglePlayPauseCommand) { $0.player.toggle(in: $0.stations.stations) }
+        handle(commands.playCommand) { if !$0.player.isActive { $0.player.toggle(in: $0.stations.stations) } }
+        handle(commands.pauseCommand) { $0.player.stop() }
+        handle(commands.stopCommand) { $0.player.stop() }
+        handle(commands.nextTrackCommand) { $0.step(1) }
+        handle(commands.previousTrackCommand) { $0.step(-1) }
+    }
+
+    private func handle(_ command: MPRemoteCommand, _ action: @escaping @Sendable @MainActor (NowPlaying) -> Void) {
+        command.isEnabled = true
+        command.addTarget { @Sendable [weak self] _ in
+            Task { @MainActor in
+                if let self { action(self) }
+            }
+            return .success
+        }
+    }
+
+    private func step(_ offset: Int) {
+        if let next = stations.stations.neighbor(of: player.station, offset: offset) {
+            player.play(next)
+        }
+    }
+
+    /// Updates the Now Playing info now and again on each change of the player.
+    private func track() {
+        withObservationTracking {
+            update()
+        } onChange: { [weak self] in
+            Task { @MainActor in self?.track() }
+        }
+    }
+
+    private func update() {
+        let center = MPNowPlayingInfoCenter.default()
+        // Skala claims Now Playing only after the first station played.
+        guard let station = player.station else {
+            center.nowPlayingInfo = nil
+            center.playbackState = .stopped
+            return
+        }
+        var info: [String: Any] = [
+            MPMediaItemPropertyTitle: player.title ?? station.name,
+            MPNowPlayingInfoPropertyIsLiveStream: true,
+            MPNowPlayingInfoPropertyMediaType: MPNowPlayingInfoMediaType.audio.rawValue,
+        ]
+        if player.title != nil {
+            info[MPMediaItemPropertyArtist] = station.name
+        }
+        center.nowPlayingInfo = info
+        // Paused, not stopped: the play key then still reaches Skala.
+        center.playbackState = switch player.state {
+        case .playing, .connecting: .playing
+        case .retrying: .interrupted
+        case .stopped: .paused
+        }
+    }
+}

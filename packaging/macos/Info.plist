@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  Bundle template. scripts/build-app.sh sets CFBundleName,
+  CFBundleDisplayName, CFBundleIdentifier, CFBundleExecutable,
+  CFBundleShortVersionString and CFBundleVersion from release.env.
+  The values below are placeholders.
+-->
+<plist version="1.0">
+<dict>
+  <key>CFBundleName</key>               <string>App</string>
+  <key>CFBundleDisplayName</key>        <string>App</string>
+  <key>CFBundleIdentifier</key>         <string>com.crux.app</string>
+  <key>CFBundleExecutable</key>         <string>app</string>
+  <key>CFBundleVersion</key>            <string>0.0.0</string>
+  <key>CFBundleShortVersionString</key> <string>0.0.0</string>
+  <key>CFBundlePackageType</key>        <string>APPL</string>
+  <key>NSPrincipalClass</key>           <string>NSApplication</string>
+  <!-- Same as the platform in Package.swift. -->
+  <key>LSMinimumSystemVersion</key>     <string>27.0</string>
+  <!-- Menu bar app: no Dock icon. -->
+  <key>LSUIElement</key>                <true/>
+  <!-- Many radio stations still stream over plain http. -->
+  <key>NSAppTransportSecurity</key>
+  <dict>
+    <key>NSAllowsArbitraryLoadsForMedia</key> <true/>
+  </dict>
+</dict>
+</plist>
