@@ -9,14 +9,19 @@ struct MenuLabel: View {
     }
 }
 
-/// The menu: status line, stations, play/stop, edit, quit.
+/// The menu: status line, stations, play/stop, edit, settings, quit.
 struct MenuContent: View {
     let stations: StationList
     let player: Player
+    let loginItem: LoginItem
 
     var body: some View {
         if let status {
             Text(status)
+            if let title = player.title {
+                Button("Copy Title") { copy(title) }
+                    .keyboardShortcut("c")
+            }
             Divider()
         }
         ForEach(stations.stations) { station in
@@ -33,6 +38,10 @@ struct MenuContent: View {
         }
         .disabled(stations.stations.isEmpty && player.station == nil)
         Button("Edit Stations…", action: openStationFile)
+        Toggle("Launch at Login", isOn: Binding(
+            get: { loginItem.isEnabled },
+            set: { loginItem.setEnabled($0) }
+        ))
         Divider()
         Button("Quit Skala") { NSApplication.shared.terminate(nil) }
             .keyboardShortcut("q")
@@ -65,6 +74,11 @@ struct MenuContent: View {
         } else {
             workspace.open(stations.fileURL)
         }
+    }
+
+    private func copy(_ text: String) {
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(text, forType: .string)
     }
 
     /// Keeps the menu narrow when a stream sends a long title.

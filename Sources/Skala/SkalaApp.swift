@@ -6,7 +6,7 @@ struct SkalaApp: App {
 
     var body: some Scene {
         MenuBarExtra {
-            MenuContent(stations: app.stations, player: app.player)
+            MenuContent(stations: app.stations, player: app.player, loginItem: app.loginItem)
         } label: {
             MenuLabel(player: app.player)
         }
@@ -19,6 +19,7 @@ struct SkalaApp: App {
 final class AppDelegate: NSObject, NSApplicationDelegate {
     let stations = StationList()
     let player = Player()
+    let loginItem = LoginItem()
     private var nowPlaying: NowPlaying?
 
     func applicationDidFinishLaunching(_ notification: Notification) {

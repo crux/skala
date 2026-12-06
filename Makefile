@@ -29,8 +29,8 @@ test: ## run the unit tests
 
 install: $(INSTALL)/Contents/MacOS/$(APP_NAME) ## copy the app to ~/Applications
 
-$(INSTALL)/Contents/MacOS/$(APP_NAME): $(BIN)
-	ditto $(APP) $(INSTALL)
+$(INSTALL)/Contents/MacOS/$(APP_NAME): $(BIN) scripts/install.sh
+	scripts/install.sh
 
 clean: ## remove the build output
 	rm -rf build .build
