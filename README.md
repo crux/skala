@@ -49,6 +49,7 @@ Skala reloads the file when you save it.
 - `name`: the name in the menu.
 - `url`: the stream URL. Use the stable entry URL of the station. Many stations redirect to a URL with a session token, and that token expires.
 - `ignoreTitles` (optional): stream titles that Skala does not show, for example station slogans. Skala keeps the previous title instead.
+- `website` (optional): the page that **Open Website** (⌘O) opens. Most streams name their website themselves in the `icy-url` header, and Skala uses that. Set `website` only for a stream that names none, or to open another page.
 
 The order in the file is the order in the menu.
 

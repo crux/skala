@@ -6,13 +6,16 @@ nonisolated struct Station: Codable, Hashable, Identifiable, Sendable {
     var url: URL
     /// Stream titles that are not shown, for example station slogans.
     var ignoreTitles: [String]
+    /// Overrides the website that the adapter finds, for Open Website.
+    var website: URL?
 
     var id: URL { url }
 
-    init(name: String, url: URL, ignoreTitles: [String] = []) {
+    init(name: String, url: URL, ignoreTitles: [String] = [], website: URL? = nil) {
         self.name = name
         self.url = url
         self.ignoreTitles = ignoreTitles
+        self.website = website
     }
 
     init(from decoder: any Decoder) throws {
@@ -20,6 +23,7 @@ nonisolated struct Station: Codable, Hashable, Identifiable, Sendable {
         name = try c.decode(String.self, forKey: .name)
         url = try c.decode(URL.self, forKey: .url)
         ignoreTitles = try c.decodeIfPresent([String].self, forKey: .ignoreTitles) ?? []
+        website = try c.decodeIfPresent(URL.self, forKey: .website)
     }
 
     /// The title to show for a raw stream title, or nil when it is empty or ignored.

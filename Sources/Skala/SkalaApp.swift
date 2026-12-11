@@ -20,11 +20,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     let stations = StationList()
     let player = Player()
     let loginItem = LoginItem()
-    private var nowPlaying: NowPlaying?
+    private var controlCenter: ControlCenter?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         stations.onReload = { [player] in player.adopt($0) }
         stations.start()
-        nowPlaying = NowPlaying(player: player, stations: stations)
+        controlCenter = ControlCenter(player: player, stations: stations)
     }
 }

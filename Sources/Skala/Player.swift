@@ -3,8 +3,9 @@ import AppKit
 import Observation
 import os
 
-/// Plays one station at a time. Reconnects when the stream drops and
-/// restarts the stream after the Mac wakes from sleep.
+/// Plays one station at a time, through the adapter that claims its URL.
+/// Reconnects when the stream drops and restarts the stream after the Mac
+/// wakes from sleep.
 @Observable
 final class Player {
     enum State: Equatable, Sendable {
@@ -15,12 +16,22 @@ final class Player {
     }
 
     private(set) var station: Station?
-    /// The stream title, after the station's ignoreTitles filter.
-    private(set) var title: String?
+    /// What the adapter made of the stream's signals.
+    private(set) var nowPlaying: NowPlaying?
+    /// The channel's website, for Open Website. Nil until the adapter found one.
+    private(set) var website: URL?
     private(set) var state: State = .stopped
 
     var isActive: Bool { state != .stopped }
+    /// One line for the menu and for Copy Title.
+    var title: String? { nowPlaying?.line }
 
+    @ObservationIgnored private var adapter: any Adapter = ICYAdapter()
+    /// Counts starts and stops, so that a late resolve result for an earlier start is dropped.
+    @ObservationIgnored private var generation = 0
+    @ObservationIgnored private var resolveTask: Task<Void, Never>?
+    @ObservationIgnored private var websiteTask: Task<Void, Never>?
+    @ObservationIgnored private var websites: [URL: URL] = [:]
     @ObservationIgnored private let player = AVPlayer()
     @ObservationIgnored private let metadata = MetadataReceiver()
     @ObservationIgnored private var statusObserver: NSKeyValueObservation?
@@ -53,18 +64,22 @@ final class Player {
 
     func play(_ station: Station) {
         self.station = station
+        adapter = Adapters.adapter(for: station.url)
         UserDefaults.standard.set(station.url.absoluteString, forKey: Self.lastStationKey)
         retries = 0
+        lookUpWebsite(for: station)
         start()
     }
 
     func stop() {
         log.info("stop")
+        generation += 1
+        resolveTask?.cancel()
         retryTask?.cancel()
         detachItem()
         player.replaceCurrentItem(with: nil)
         state = .stopped
-        title = nil
+        nowPlaying = nil
     }
 
     /// Stops when active. Otherwise plays the current, the last or the first station.
@@ -80,19 +95,41 @@ final class Player {
     func adopt(_ stations: [Station]) {
         guard let station, let fresh = stations.first(where: { $0.url == station.url }) else { return }
         self.station = fresh
+        website = fresh.website ?? websites[fresh.url]
     }
 
     // MARK: Stream
 
+    /// Resolves the channel through its adapter, then plays the result.
     private func start() {
         guard let station else { return }
         retryTask?.cancel()
+        resolveTask?.cancel()
         detachItem()
-        title = nil
+        player.replaceCurrentItem(with: nil)
+        nowPlaying = nil
         state = .connecting
+        generation += 1
+        let current = generation
+        let adapter = self.adapter
         log.info("play \(station.name, privacy: .public) \(station.url.absoluteString, privacy: .public)")
 
-        let item = AVPlayerItem(url: station.url)
+        resolveTask = Task { [weak self] in
+            do {
+                let playable = try await adapter.resolve(station)
+                self?.attach(playable, generation: current)
+            } catch is CancellationError {
+                return
+            } catch {
+                guard let self, self.generation == current else { return }
+                self.streamFailed(error.localizedDescription)
+            }
+        }
+    }
+
+    private func attach(_ playable: Playable, generation current: Int) {
+        guard generation == current, state != .stopped else { return }
+        let item = AVPlayerItem(url: playable.url)
         let output = AVPlayerItemMetadataOutput(identifiers: nil)
         output.setDelegate(metadata, queue: .main)
         item.add(output)
@@ -164,8 +201,25 @@ final class Player {
 
     private func received(title raw: String) {
         log.debug("stream title \(raw, privacy: .public)")
-        // An ignored title keeps the previous one on screen.
-        if let shown = station?.displayTitle(raw) { title = shown }
+        // Nil from the adapter keeps the previous value on screen.
+        guard let station, let value = adapter.nowPlaying(for: .icyTitle(raw), on: station) else { return }
+        nowPlaying = value
+    }
+
+    /// Finds the website next to the playback and keeps it per channel.
+    private func lookUpWebsite(for station: Station) {
+        websiteTask?.cancel()
+        if let known = station.website ?? websites[station.url] {
+            website = known
+            return
+        }
+        website = nil
+        let adapter = self.adapter
+        websiteTask = Task { [weak self] in
+            guard let found = await adapter.website(for: station), !Task.isCancelled, let self else { return }
+            self.websites[station.url] = found
+            if self.station?.url == station.url { self.website = found }
+        }
     }
 
     private func lastStation(in stations: [Station]) -> Station? {

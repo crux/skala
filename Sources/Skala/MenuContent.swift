@@ -22,6 +22,12 @@ struct MenuContent: View {
                 Button("Copy Title") { copy(title) }
                     .keyboardShortcut("c")
             }
+        }
+        if let website = player.website {
+            Button("Open Website") { NSWorkspace.shared.open(website) }
+                .keyboardShortcut("o")
+        }
+        if status != nil || player.website != nil {
             Divider()
         }
         ForEach(stations.stations) { station in

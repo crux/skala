@@ -3,7 +3,7 @@ import Observation
 
 /// Connects the player to Control Center, the media keys and the headphone buttons.
 /// Next and previous step through the station list.
-final class NowPlaying {
+final class ControlCenter {
     private let player: Player
     private let stations: StationList
 
@@ -24,7 +24,7 @@ final class NowPlaying {
         handle(commands.previousTrackCommand) { $0.step(-1) }
     }
 
-    private func handle(_ command: MPRemoteCommand, _ action: @escaping @Sendable @MainActor (NowPlaying) -> Void) {
+    private func handle(_ command: MPRemoteCommand, _ action: @escaping @Sendable @MainActor (ControlCenter) -> Void) {
         command.isEnabled = true
         command.addTarget { @Sendable [weak self] _ in
             Task { @MainActor in
@@ -58,12 +58,14 @@ final class NowPlaying {
             return
         }
         var info: [String: Any] = [
-            MPMediaItemPropertyTitle: player.title ?? station.name,
+            MPMediaItemPropertyTitle: player.nowPlaying?.text ?? station.name,
             MPNowPlayingInfoPropertyIsLiveStream: true,
             MPNowPlayingInfoPropertyMediaType: MPNowPlayingInfoMediaType.audio.rawValue,
         ]
-        if player.title != nil {
-            info[MPMediaItemPropertyArtist] = station.name
+        // A track shows its artist, with the station as album. Other values show the station.
+        if let value = player.nowPlaying {
+            info[MPMediaItemPropertyArtist] = value.artist ?? station.name
+            if value.artist != nil { info[MPMediaItemPropertyAlbumTitle] = station.name }
         }
         center.nowPlayingInfo = info
         // Paused, not stopped: the play key then still reaches Skala.
