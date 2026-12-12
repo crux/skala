@@ -27,4 +27,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         stations.start()
         controlCenter = ControlCenter(player: player, stations: stations)
     }
+
+    /// Stopping saves the position of an on-demand show.
+    func applicationWillTerminate(_ notification: Notification) {
+        player.stop()
+    }
 }

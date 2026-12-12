@@ -3,41 +3,64 @@ import AppKit
 import Observation
 import os
 
-/// Plays one station at a time, through the adapter that claims its URL.
-/// Reconnects when the stream drops and restarts the stream after the Mac
-/// wakes from sleep.
+/// Plays one channel at a time, through the adapter that claims its URL.
+///
+/// A live stream reconnects when it drops. An on-demand show can pause and
+/// seek, remembers its position (D3), and at its end the next show follows.
+/// After the Mac wakes from sleep, an active stream starts again.
 @Observable
 final class Player {
     enum State: Equatable, Sendable {
         case stopped
         case connecting
         case playing
+        case paused
         case retrying(String)
     }
 
     private(set) var station: Station?
-    /// What the adapter made of the stream's signals.
+    /// What the adapter made of the stream's signals, or the current track of a show.
     private(set) var nowPlaying: NowPlaying?
-    /// The channel's website, for Open Website. Nil until the adapter found one.
+    /// The channel's website, or the page of the show that plays. Nil until known.
     private(set) var website: URL?
     private(set) var state: State = .stopped
+    /// The title of an on-demand show, for example "Rosetta, 4 Dec 2026".
+    private(set) var showTitle: String?
+    /// The length of an on-demand show. Nil for a live stream.
+    private(set) var duration: TimeInterval?
+    /// The play position of an on-demand show, updated every second.
+    private(set) var position: TimeInterval = 0
+    /// Counts jumps of the play position (start, pause, resume, seek), so Control Center can follow.
+    private(set) var playheadJumps = 0
+    /// Why the channel stopped by itself, for example "all heard". Cleared at the next play.
+    private(set) var notice: String?
 
-    var isActive: Bool { state != .stopped }
+    /// Playing, or about to play. False when stopped or paused.
+    var isActive: Bool { state != .stopped && state != .paused }
+    var isOnDemand: Bool { duration != nil }
     /// One line for the menu and for Copy Title.
     var title: String? { nowPlaying?.line }
 
     @ObservationIgnored private var adapter: any Adapter = ICYAdapter()
+    @ObservationIgnored private var playable: Playable?
     /// Counts starts and stops, so that a late resolve result for an earlier start is dropped.
     @ObservationIgnored private var generation = 0
     @ObservationIgnored private var resolveTask: Task<Void, Never>?
     @ObservationIgnored private var websiteTask: Task<Void, Never>?
     @ObservationIgnored private var websites: [URL: URL] = [:]
+    /// A seek that waits until the new item is ready to play.
+    @ObservationIgnored private var pendingSeek: TimeInterval?
+    /// True while a seek runs. The clock ticks still report the old position then.
+    @ObservationIgnored private var seeking = false
+    @ObservationIgnored private var seekToken = 0
+    @ObservationIgnored private var lastSaved: TimeInterval = 0
     @ObservationIgnored private let player = AVPlayer()
     @ObservationIgnored private let metadata = MetadataReceiver()
     @ObservationIgnored private var statusObserver: NSKeyValueObservation?
     @ObservationIgnored private var itemObserver: NSKeyValueObservation?
     @ObservationIgnored private var itemOutput: AVPlayerItemMetadataOutput?
     @ObservationIgnored private var titleTask: Task<Void, Never>?
+    @ObservationIgnored private var timeObserver: Any?
     @ObservationIgnored private var itemTokens: [any NSObjectProtocol] = []
     @ObservationIgnored private var wakeToken: (any NSObjectProtocol)?
     @ObservationIgnored private var retryTask: Task<Void, Never>?
@@ -45,6 +68,7 @@ final class Player {
     private let log = Logger(subsystem: Log.subsystem, category: "player")
 
     private static let lastStationKey = "lastStationURL"
+    private static let seekScale: CMTimeScale = 600
 
     init() {
         titleTask = Task { [weak self, titles = metadata.titles] in
@@ -52,6 +76,11 @@ final class Player {
         }
         statusObserver = player.observe(\.timeControlStatus) { [weak self] _, _ in
             Task { @MainActor in self?.syncState() }
+        }
+        timeObserver = player.addPeriodicTimeObserver(
+            forInterval: CMTime(seconds: 1, preferredTimescale: Self.seekScale), queue: .main
+        ) { [weak self] time in
+            MainActor.assumeIsolated { self?.tick(time.seconds) }
         }
         wakeToken = NSWorkspace.shared.notificationCenter.addObserver(
             forName: NSWorkspace.didWakeNotification, object: nil, queue: .main
@@ -63,6 +92,10 @@ final class Player {
     // MARK: Commands
 
     func play(_ station: Station) {
+        savePosition()
+        nowPlaying = nil
+        notice = nil
+        clearShow()
         self.station = station
         adapter = Adapters.adapter(for: station.url)
         UserDefaults.standard.set(station.url.absoluteString, forKey: Self.lastStationKey)
@@ -73,6 +106,7 @@ final class Player {
 
     func stop() {
         log.info("stop")
+        savePosition()
         generation += 1
         resolveTask?.cancel()
         retryTask?.cancel()
@@ -80,14 +114,53 @@ final class Player {
         player.replaceCurrentItem(with: nil)
         state = .stopped
         nowPlaying = nil
+        clearShow()
+        if let station { website = station.website ?? websites[station.url] }
     }
 
-    /// Stops when active. Otherwise plays the current, the last or the first station.
+    /// Pauses an on-demand show. A live stream has no pause; it stops.
+    func pause() {
+        guard state != .paused else { return }
+        guard isOnDemand, isActive else { return stop() }
+        player.pause()
+        savePosition()
+        state = .paused
+        playheadJumps += 1
+    }
+
+    func resume() {
+        guard state == .paused else { return }
+        player.play()
+        state = .connecting
+        playheadJumps += 1
+    }
+
+    /// Plays, pauses or stops, depending on the state and the kind of channel.
     func toggle(in stations: [Station]) {
-        if isActive {
-            stop()
-        } else if let next = station ?? lastStation(in: stations) ?? stations.first {
-            play(next)
+        switch state {
+        case .playing, .connecting, .retrying:
+            pause()
+        case .paused:
+            resume()
+        case .stopped:
+            if let next = station ?? lastStation(in: stations) ?? stations.first { play(next) }
+        }
+    }
+
+    /// Jumps within an on-demand show, for example by 30 seconds.
+    func skip(by seconds: TimeInterval) {
+        guard let duration, state != .stopped else { return }
+        seek(to: min(max(0, position + seconds), max(0, duration - 1)))
+    }
+
+    /// Skip (D9): the next track. Inside a show it jumps to the next track's start;
+    /// at the last track the item counts as heard and the next one plays.
+    func skipTrack() {
+        guard let playable, isOnDemand, state != .stopped else { return }
+        if let next = playable.segment(after: position) {
+            seek(to: next.start)
+        } else {
+            reachedEnd()
         }
     }
 
@@ -95,7 +168,14 @@ final class Player {
     func adopt(_ stations: [Station]) {
         guard let station, let fresh = stations.first(where: { $0.url == station.url }) else { return }
         self.station = fresh
-        website = fresh.website ?? websites[fresh.url]
+        if playable?.page == nil { website = fresh.website ?? websites[fresh.url] }
+    }
+
+    /// The play position for Control Center, read without observation.
+    func currentPosition() -> TimeInterval {
+        guard !seeking, pendingSeek == nil else { return position }
+        let seconds = player.currentTime().seconds
+        return seconds.isFinite ? seconds : position
     }
 
     // MARK: Stream
@@ -107,7 +187,6 @@ final class Player {
         resolveTask?.cancel()
         detachItem()
         player.replaceCurrentItem(with: nil)
-        nowPlaying = nil
         state = .connecting
         generation += 1
         let current = generation
@@ -120,6 +199,11 @@ final class Player {
                 self?.attach(playable, generation: current)
             } catch is CancellationError {
                 return
+            } catch let error as AdapterError where error.endsChannel {
+                guard let self, self.generation == current else { return }
+                self.log.info("\(station.name, privacy: .public): \(error.localizedDescription, privacy: .public)")
+                self.stop()
+                self.notice = error.localizedDescription
             } catch {
                 guard let self, self.generation == current else { return }
                 self.streamFailed(error.localizedDescription)
@@ -129,6 +213,25 @@ final class Player {
 
     private func attach(_ playable: Playable, generation current: Int) {
         guard generation == current, state != .stopped else { return }
+        let sameShow = playable.id != nil && playable.id == self.playable?.id
+        self.playable = playable
+        showTitle = playable.title
+        if let page = playable.page { website = page }
+        if case .onDemand(let length) = playable.mode {
+            duration = length
+            // A retry continues where the stream dropped; a new start where the memory says.
+            let resume = sameShow ? position : playable.id.flatMap(PlaybackMemory.position(for:)) ?? 0
+            position = resume < length - 30 ? resume : 0
+            pendingSeek = position > 0 ? position : nil
+        } else {
+            showTitle = nil
+            duration = nil
+            position = 0
+            nowPlaying = nil
+        }
+        lastSaved = position
+        updateSegment()
+
         let item = AVPlayerItem(url: playable.url)
         let output = AVPlayerItemMetadataOutput(identifiers: nil)
         output.setDelegate(metadata, queue: .main)
@@ -139,13 +242,15 @@ final class Player {
             Task { @MainActor in self?.syncItemStatus() }
         }
         let center = NotificationCenter.default
-        for name in [AVPlayerItem.failedToPlayToEndTimeNotification, AVPlayerItem.didPlayToEndTimeNotification] {
-            itemTokens.append(center.addObserver(forName: name, object: item, queue: .main) { [weak self] _ in
-                MainActor.assumeIsolated { self?.streamFailed("stream ended") }
-            })
-        }
+        itemTokens.append(center.addObserver(forName: AVPlayerItem.failedToPlayToEndTimeNotification, object: item, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.streamFailed("stream ended") }
+        })
+        itemTokens.append(center.addObserver(forName: AVPlayerItem.didPlayToEndTimeNotification, object: item, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.reachedEnd() }
+        })
         player.replaceCurrentItem(with: item)
         player.play()
+        playheadJumps += 1
     }
 
     private func detachItem() {
@@ -156,10 +261,18 @@ final class Player {
         itemOutput = nil
         itemTokens.forEach(NotificationCenter.default.removeObserver)
         itemTokens = []
+        pendingSeek = nil
+    }
+
+    private func clearShow() {
+        playable = nil
+        showTitle = nil
+        duration = nil
+        position = 0
     }
 
     private func syncState() {
-        guard state != .stopped else { return }
+        guard state != .stopped, state != .paused else { return }
         switch player.timeControlStatus {
         case .playing:
             state = .playing
@@ -172,13 +285,35 @@ final class Player {
     }
 
     private func syncItemStatus() {
-        guard let item = player.currentItem, item.status == .failed else { return }
-        streamFailed(item.error?.localizedDescription ?? "stream failed")
+        guard let item = player.currentItem else { return }
+        switch item.status {
+        case .readyToPlay:
+            if let target = pendingSeek {
+                pendingSeek = nil
+                performSeek(target)
+                playheadJumps += 1
+            }
+        case .failed:
+            streamFailed(item.error?.localizedDescription ?? "stream failed")
+        default:
+            break
+        }
     }
 
-    /// Waits 2, 4, 8 … up to 60 seconds, then connects again.
+    /// A live stream that ends has dropped. A show that ends is finished, and the next one follows.
+    private func reachedEnd() {
+        guard let id = playable?.id else { return streamFailed("stream ended") }
+        log.info("finished \(id, privacy: .public)")
+        PlaybackMemory.markFinished(id)
+        clearShow()
+        nowPlaying = nil
+        start()
+    }
+
+    /// Waits 2, 4, 8 … up to 60 seconds, then resolves and connects again.
     private func streamFailed(_ reason: String) {
         guard state != .stopped, station != nil else { return }
+        savePosition()
         let delay = min(60, 2 << min(retries, 5))
         log.error("\(reason, privacy: .public); retry in \(delay) s")
         retries += 1
@@ -195,9 +330,58 @@ final class Player {
     private func restartAfterWake() {
         guard isActive else { return }
         log.info("wake: restart stream")
+        savePosition()
         retries = 0
         start()
     }
+
+    // MARK: On-demand position
+
+    private func tick(_ seconds: TimeInterval) {
+        guard isOnDemand, state == .playing, seconds.isFinite, pendingSeek == nil, !seeking else { return }
+        position = seconds
+        updateSegment()
+        if abs(seconds - lastSaved) >= 10 { savePosition() }
+    }
+
+    private func seek(to target: TimeInterval) {
+        position = target
+        if pendingSeek != nil {
+            pendingSeek = target
+        } else {
+            performSeek(target)
+        }
+        updateSegment()
+        savePosition()
+        playheadJumps += 1
+    }
+
+    /// Seeks, and keeps the clock ticks out until the last of several quick seeks is done.
+    private func performSeek(_ target: TimeInterval) {
+        seeking = true
+        seekToken += 1
+        let token = seekToken
+        player.seek(to: CMTime(seconds: target, preferredTimescale: Self.seekScale)) { [weak self] _ in
+            Task { @MainActor in
+                guard let self, self.seekToken == token else { return }
+                self.seeking = false
+            }
+        }
+    }
+
+    private func updateSegment() {
+        guard let playable, !playable.timeline.isEmpty else { return }
+        let value = playable.segment(at: position)?.value
+        if value != nowPlaying { nowPlaying = value }
+    }
+
+    private func savePosition() {
+        guard isOnDemand, let id = playable?.id else { return }
+        PlaybackMemory.setPosition(position, for: id)
+        lastSaved = position
+    }
+
+    // MARK: Titles and website
 
     private func received(title raw: String) {
         log.debug("stream title \(raw, privacy: .public)")
@@ -218,7 +402,7 @@ final class Player {
         websiteTask = Task { [weak self] in
             guard let found = await adapter.website(for: station), !Task.isCancelled, let self else { return }
             self.websites[station.url] = found
-            if self.station?.url == station.url { self.website = found }
+            if self.station?.url == station.url, self.playable?.page == nil { self.website = found }
         }
     }
 

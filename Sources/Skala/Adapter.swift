@@ -32,12 +32,56 @@ nonisolated struct Playable: Sendable {
 
     let url: URL
     let mode: Mode
+    /// Stable id of an on-demand item, for the remembered position. Nil for a live stream.
+    var id: String? = nil
+    /// The title of an on-demand show, for the menu.
+    var title: String? = nil
+    /// The page of an on-demand show. It replaces the channel's website while the show plays.
+    var page: URL? = nil
+    /// The tracks of an on-demand show by start time, sorted. Empty for a live stream.
+    var timeline: [Segment] = []
+
+    /// The track at a play position. Between two tracks the last one stays (D1: a track wins).
+    func segment(at position: TimeInterval) -> Segment? {
+        timeline.last { $0.start <= position }
+    }
+
+    /// The next track after a play position, for Skip (D9). Nil at the last track.
+    func segment(after position: TimeInterval) -> Segment? {
+        timeline.first { $0.start > position + 1 }
+    }
+}
+
+/// One entry of an on-demand timeline.
+nonisolated struct Segment: Equatable, Sendable {
+    let start: TimeInterval
+    let value: NowPlaying
 }
 
 /// What the player reports back to the adapter.
 nonisolated enum Signal: Sendable {
     case icyTitle(String)
-    case position(TimeInterval)
+}
+
+/// Errors an adapter shows in the menu. Skala retries after most of them;
+/// "all heard" ends the channel instead (D8).
+nonisolated enum AdapterError: LocalizedError, Equatable {
+    case http(String, Int)
+    case pageFormatChanged(String)
+    case nothingToPlay(String)
+    case allHeard
+
+    /// True when a retry cannot help, so the channel stops.
+    var endsChannel: Bool { self == .allHeard }
+
+    var errorDescription: String? {
+        switch self {
+        case .http(let source, let code): "\(source): HTTP \(code)"
+        case .pageFormatChanged(let source): "\(source): page format changed"
+        case .nothingToPlay(let source): "\(source): nothing to play"
+        case .allHeard: "all heard"
+        }
+    }
 }
 
 /// What the screens show: the menu status line, Copy Title and Control Center.
@@ -62,7 +106,7 @@ nonisolated struct NowPlaying: Equatable, Sendable {
 
 nonisolated enum Adapters {
     /// Family adapters come first. The generic ICY adapter takes every other URL.
-    static let all: [any Adapter] = [ICYAdapter()]
+    static let all: [any Adapter] = [BandcampAdapter(), ICYAdapter()]
 
     static func adapter(for url: URL) -> any Adapter {
         all.first { $0.matches(url) } ?? ICYAdapter()

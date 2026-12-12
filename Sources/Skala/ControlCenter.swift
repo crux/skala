@@ -18,7 +18,8 @@ final class ControlCenter {
         let commands = MPRemoteCommandCenter.shared()
         handle(commands.togglePlayPauseCommand) { $0.player.toggle(in: $0.stations.stations) }
         handle(commands.playCommand) { if !$0.player.isActive { $0.player.toggle(in: $0.stations.stations) } }
-        handle(commands.pauseCommand) { $0.player.stop() }
+        // A show pauses, a live stream stops.
+        handle(commands.pauseCommand) { $0.player.pause() }
         handle(commands.stopCommand) { $0.player.stop() }
         handle(commands.nextTrackCommand) { $0.step(1) }
         handle(commands.previousTrackCommand) { $0.step(-1) }
@@ -58,8 +59,8 @@ final class ControlCenter {
             return
         }
         var info: [String: Any] = [
-            MPMediaItemPropertyTitle: player.nowPlaying?.text ?? station.name,
-            MPNowPlayingInfoPropertyIsLiveStream: true,
+            MPMediaItemPropertyTitle: player.nowPlaying?.text ?? player.showTitle ?? station.name,
+            MPNowPlayingInfoPropertyIsLiveStream: !player.isOnDemand,
             MPNowPlayingInfoPropertyMediaType: MPNowPlayingInfoMediaType.audio.rawValue,
         ]
         // A track shows its artist, with the station as album. Other values show the station.
@@ -67,12 +68,20 @@ final class ControlCenter {
             info[MPMediaItemPropertyArtist] = value.artist ?? station.name
             if value.artist != nil { info[MPMediaItemPropertyAlbumTitle] = station.name }
         }
+        // A show has a length and a position. Control Center moves the position on by itself
+        // and needs an update only at each jump (playheadJumps).
+        _ = player.playheadJumps
+        if let duration = player.duration {
+            info[MPMediaItemPropertyPlaybackDuration] = duration
+            info[MPNowPlayingInfoPropertyElapsedPlaybackTime] = player.currentPosition()
+            info[MPNowPlayingInfoPropertyPlaybackRate] = player.state == .playing ? 1.0 : 0.0
+        }
         center.nowPlayingInfo = info
         // Paused, not stopped: the play key then still reaches Skala.
         center.playbackState = switch player.state {
         case .playing, .connecting: .playing
         case .retrying: .interrupted
-        case .stopped: .paused
+        case .stopped, .paused: .paused
         }
     }
 }

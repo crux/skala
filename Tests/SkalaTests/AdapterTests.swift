@@ -30,10 +30,6 @@ struct AdapterTests {
         #expect(value?.artist == nil)
     }
 
-    @Test func positionMeansNothingForALiveStream() throws {
-        #expect(ICYAdapter().nowPlaying(for: .position(12), on: try station()) == nil)
-    }
-
     @Test func websiteFromIcyURLHeader() throws {
         #expect(ICYAdapter.website(from: try response(["icy-url": "https://www.radioeins.de"]))?.absoluteString == "https://www.radioeins.de")
         #expect(ICYAdapter.website(from: try response(["Icy-Url": "www.byte.fm"]))?.absoluteString == "https://www.byte.fm")

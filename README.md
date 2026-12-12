@@ -53,9 +53,27 @@ Skala reloads the file when you save it.
 
 The order in the file is the order in the menu.
 
+## Bandcamp Radio
+
+A Bandcamp Radio series is a channel too. Use the series page as `url`:
+
+```json
+{ "name": "Bandcamp · The Metal Show", "url": "https://bandcamp.com/radio/the-metal-show" }
+```
+
+Skala plays the newest show that you have not finished. At its end, the next older show follows.
+When you have heard all shows, the channel stops and the menu says "all heard".
+The menu shows the current track with its artist, and the position in the show.
+A show can pause, and **Back 30 s** and **Forward 30 s** move within it.
+**Skip** jumps to the next track, and from the last track to the next show.
+Skala remembers the position of each show.
+**Open Show Page** and **Open Track on Bandcamp** open the pages in the browser.
+
+Bandcamp has no official API. Skala reads the same page data that Bandcamp's web player uses. If Bandcamp changes its pages, the menu shows "Bandcamp: page format changed".
+
 ## Media keys
 
-- Play/pause starts and stops the stream.
+- Play/pause starts and stops a live stream. A Bandcamp show pauses and resumes.
 - Next and previous step through the station list.
 
 Skala takes the media keys only after you play a station for the first time.

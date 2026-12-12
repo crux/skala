@@ -38,8 +38,6 @@ nonisolated struct ICYAdapter: Adapter {
         switch signal {
         case .icyTitle(let raw):
             station.displayTitle(raw).map { NowPlaying(kind: .show, text: $0) }
-        case .position:
-            nil
         }
     }
 
