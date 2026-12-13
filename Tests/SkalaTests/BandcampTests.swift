@@ -95,9 +95,28 @@ struct BandcampTests {
         #expect(playable.segment(after: 453) == nil)   // last track: Skip moves on to the next show
     }
 
+    @Test func previousGoesToTrackStartOrTheTrackBefore() throws {
+        let show = try BandcampAdapter.decode(BandcampAdapter.ShowPage.self, from: page(showJSON)).appData.show
+        let playable = try BandcampAdapter.playable(show, page: try #require(URL(string: "https://bandcamp.com/x")))
+        #expect(playable.restart(at: 500) == 453)   // well into the second track: its start
+        #expect(playable.restart(at: 455) == 0)     // just begun: the track before
+        #expect(playable.restart(at: 2) == 0)       // first track: stays at the start
+    }
+
+    @Test func atStartMeansTheFirstSecondsOfTheFirstTrack() throws {
+        let show = try BandcampAdapter.decode(BandcampAdapter.ShowPage.self, from: page(showJSON)).appData.show
+        let playable = try BandcampAdapter.playable(show, page: try #require(URL(string: "https://bandcamp.com/x")))
+        #expect(playable.isAtStart(2))       // "previous" leaves for the item played before
+        #expect(!playable.isAtStart(10))     // first track, but well into it: back to its start
+        #expect(!playable.isAtStart(455))    // second track: the first track comes back
+        let single = Playable(url: playable.url, mode: .onDemand(duration: 200),
+                              timeline: [Segment(start: 0, value: NowPlaying(kind: .track, text: "T"))])
+        #expect(single.isAtStart(1))         // a Daily album: the previous album comes back
+    }
+
     @Test func clockFormat() {
-        #expect(MenuContent.clock(432) == "0:07:12")
-        #expect(MenuContent.clock(7261.61) == "2:01:01")
+        #expect(StatusMenu.clock(432) == "0:07:12")
+        #expect(StatusMenu.clock(7261.61) == "2:01:01")
     }
 
     @Test(.enabled(if: ProcessInfo.processInfo.environment["SKALA_LIVE"] == "1"))

@@ -10,7 +10,7 @@ import os
 /// After the Mac wakes from sleep, an active stream starts again.
 @Observable
 final class Player {
-    enum State: Equatable, Sendable {
+    nonisolated enum State: Equatable, Sendable {
         case stopped
         case connecting
         case playing
@@ -53,6 +53,8 @@ final class Player {
     /// True while a seek runs. The clock ticks still report the old position then.
     @ObservationIgnored private var seeking = false
     @ObservationIgnored private var seekToken = 0
+    /// The items left in this channel, by end or Skip, newest last. "Previous" takes them back.
+    @ObservationIgnored private var history: [String] = []
     @ObservationIgnored private var lastSaved: TimeInterval = 0
     @ObservationIgnored private let player = AVPlayer()
     @ObservationIgnored private let metadata = MetadataReceiver()
@@ -95,6 +97,7 @@ final class Player {
         savePosition()
         nowPlaying = nil
         notice = nil
+        history = []
         clearShow()
         self.station = station
         adapter = Adapters.adapter(for: station.url)
@@ -151,6 +154,24 @@ final class Player {
     func skip(by seconds: TimeInterval) {
         guard let duration, state != .stopped else { return }
         seek(to: min(max(0, position + seconds), max(0, duration - 1)))
+    }
+
+    /// Previous (media key, D11): back to the start of the current track, or
+    /// within its first seconds to the track before. At the start of an item,
+    /// the item played before it comes back: the previous album of a Daily
+    /// article, or the previous show of a series.
+    func previousTrack() {
+        guard let playable, isOnDemand, state != .stopped else { return }
+        if playable.isAtStart(position), let previous = history.popLast() {
+            log.info("previous: back to \(previous, privacy: .public)")
+            savePosition()
+            PlaybackMemory.unmarkFinished(previous)
+            nowPlaying = nil
+            clearShow()
+            start()
+        } else {
+            seek(to: playable.restart(at: position))
+        }
     }
 
     /// Skip (D9): the next track. Inside a show it jumps to the next track's start;
@@ -305,6 +326,7 @@ final class Player {
         guard let id = playable?.id else { return streamFailed("stream ended") }
         log.info("finished \(id, privacy: .public)")
         PlaybackMemory.markFinished(id)
+        history.append(id)
         clearShow()
         nowPlaying = nil
         start()

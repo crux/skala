@@ -69,12 +69,32 @@ A show can pause, and **Back 30 s** and **Forward 30 s** move within it.
 Skala remembers the position of each show.
 **Open Show Page** and **Open Track on Bandcamp** open the pages in the browser.
 
-Bandcamp has no official API. Skala reads the same page data that Bandcamp's web player uses. If Bandcamp changes its pages, the menu shows "Bandcamp: page format changed".
+## Bandcamp Daily
+
+A Bandcamp Daily section, for example a monthly genre column, is a channel too. So is a single Daily article:
+
+```json
+{ "name": "Bandcamp Daily · Electronic", "url": "https://daily.bandcamp.com/best-electronic" },
+{ "name": "Best Albums of 2026", "url": "https://daily.bandcamp.com/best-of-2026/the-best-albums-of-2026" }
+```
+
+A Daily channel is a sampler. It plays one track per album, the editors' pick, in the order of the article.
+For a section, Skala reads the section again at each track, so a new article comes in by itself.
+It plays the newest article that has tracks you have not heard. Then the article before it follows.
+A track that you have heard counts as heard in every channel.
+When you have heard everything, the channel stops and the menu says "all heard".
+**Skip** moves on to the next album. **Open Article** and **Open Album on Bandcamp** open the pages.
+
+Bandcamp has no official API. Skala reads the same page data that Bandcamp's web player uses. If Bandcamp changes its pages, the menu shows "Bandcamp: page format changed" or "Bandcamp Daily: page format changed".
 
 ## Media keys
 
+The media keys control what is running. They do not switch stations; that is the job of the menu.
+
 - Play/pause starts and stops a live stream. A Bandcamp show pauses and resumes.
-- Next and previous step through the station list.
+- Next jumps to the next track within a Bandcamp channel, like **Skip**.
+- Previous jumps back to the start of the track. Pressed again within 3 seconds, it goes to the track before: inside a radio show to the previous track, in a Daily article to the previous album, at the start of a show to the show played before it.
+- A live stream has no tracks, so next and previous do nothing there.
 
 Skala takes the media keys only after you play a station for the first time.
 

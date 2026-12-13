@@ -50,6 +50,22 @@ nonisolated struct Playable: Sendable {
     func segment(after position: TimeInterval) -> Segment? {
         timeline.first { $0.start > position + 1 }
     }
+
+    /// Where "previous" goes (D11): the start of the current track, or within
+    /// its first 3 seconds the start of the track before.
+    func restart(at position: TimeInterval) -> TimeInterval {
+        guard let current = segment(at: position) else { return 0 }
+        if position - current.start > 3 { return current.start }
+        return timeline.last { $0.start < current.start }?.start ?? 0
+    }
+
+    /// True within the first 3 seconds of the first track. "Previous" then
+    /// leaves this item for the one played before it.
+    func isAtStart(_ position: TimeInterval) -> Bool {
+        let first = timeline.first?.start ?? 0
+        let onFirstTrack = segment(at: position).map { $0.start == first } ?? true
+        return onFirstTrack && position - first <= 3
+    }
 }
 
 /// One entry of an on-demand timeline.
@@ -106,7 +122,7 @@ nonisolated struct NowPlaying: Equatable, Sendable {
 
 nonisolated enum Adapters {
     /// Family adapters come first. The generic ICY adapter takes every other URL.
-    static let all: [any Adapter] = [BandcampAdapter(), ICYAdapter()]
+    static let all: [any Adapter] = [BandcampAdapter(), DailyAdapter(), ICYAdapter()]
 
     static func adapter(for url: URL) -> any Adapter {
         all.first { $0.matches(url) } ?? ICYAdapter()

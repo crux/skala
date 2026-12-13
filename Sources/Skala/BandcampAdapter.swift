@@ -89,7 +89,12 @@ nonisolated struct BandcampAdapter: Adapter {
 
     /// The JSON in the page's data-blob attribute, with the HTML entities decoded.
     static func blob(in html: String) throws -> Data {
-        guard let start = html.range(of: "data-blob=\""),
+        try attribute("data-blob", in: html)
+    }
+
+    /// The value of the first HTML attribute with this name, with the entities decoded.
+    static func attribute(_ name: String, in html: String, source: String = source) throws -> Data {
+        guard let start = html.range(of: "\(name)=\""),
               let end = html[start.upperBound...].firstIndex(of: "\"")
         else { throw AdapterError.pageFormatChanged(source) }
         return Data(unescape(html[start.upperBound..<end]).utf8)
@@ -146,7 +151,8 @@ nonisolated struct BandcampAdapter: Adapter {
 
     // MARK: Network
 
-    private static func fetch(_ url: URL) async throws -> String {
+    /// A Bandcamp page as text. Shared with the Daily adapter.
+    static func fetch(_ url: URL, source: String = source) async throws -> String {
         let (data, response) = try await URLSession.shared.data(for: URLRequest(url: url, timeoutInterval: 15))
         if let http = response as? HTTPURLResponse, http.statusCode != 200 {
             throw AdapterError.http(source, http.statusCode)

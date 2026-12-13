@@ -43,16 +43,3 @@ nonisolated struct StationFile: Codable, Sendable {
         try JSONDecoder().decode(StationFile.self, from: data).stations
     }
 }
-
-nonisolated extension Array where Element == Station {
-    /// The station `offset` places after `current`, wrapping at both ends.
-    /// Without a current station, the first station.
-    func neighbor(of current: Station?, offset: Int) -> Station? {
-        guard !isEmpty else { return nil }
-        guard let current, let index = firstIndex(where: { $0.url == current.url }) else {
-            return first
-        }
-        let next = (index + offset) % count
-        return self[next < 0 ? next + count : next]
-    }
-}

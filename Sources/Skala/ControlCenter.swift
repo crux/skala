@@ -2,7 +2,9 @@ import MediaPlayer
 import Observation
 
 /// Connects the player to Control Center, the media keys and the headphone buttons.
-/// Next and previous step through the station list.
+/// The keys control only what runs (design note D11): play, pause, stop, and for
+/// an on-demand channel next and previous track. Switching stations is the job
+/// of the menu and the window.
 final class ControlCenter {
     private let player: Player
     private let stations: StationList
@@ -21,8 +23,8 @@ final class ControlCenter {
         // A show pauses, a live stream stops.
         handle(commands.pauseCommand) { $0.player.pause() }
         handle(commands.stopCommand) { $0.player.stop() }
-        handle(commands.nextTrackCommand) { $0.step(1) }
-        handle(commands.previousTrackCommand) { $0.step(-1) }
+        handle(commands.nextTrackCommand) { $0.player.skipTrack() }
+        handle(commands.previousTrackCommand) { $0.player.previousTrack() }
     }
 
     private func handle(_ command: MPRemoteCommand, _ action: @escaping @Sendable @MainActor (ControlCenter) -> Void) {
@@ -32,12 +34,6 @@ final class ControlCenter {
                 if let self { action(self) }
             }
             return .success
-        }
-    }
-
-    private func step(_ offset: Int) {
-        if let next = stations.stations.neighbor(of: player.station, offset: offset) {
-            player.play(next)
         }
     }
 
@@ -71,6 +67,10 @@ final class ControlCenter {
         // A show has a length and a position. Control Center moves the position on by itself
         // and needs an update only at each jump (playheadJumps).
         _ = player.playheadJumps
+        // Next and previous track exist only within an on-demand channel.
+        let commands = MPRemoteCommandCenter.shared()
+        commands.nextTrackCommand.isEnabled = player.isOnDemand
+        commands.previousTrackCommand.isEnabled = player.isOnDemand
         if let duration = player.duration {
             info[MPMediaItemPropertyPlaybackDuration] = duration
             info[MPNowPlayingInfoPropertyElapsedPlaybackTime] = player.currentPosition()

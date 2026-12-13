@@ -21,6 +21,14 @@ nonisolated enum PlaybackMemory {
         defaults.stringArray(forKey: finishedKey)?.contains(id) ?? false
     }
 
+    /// For "previous" across items: the item counts as unheard again and starts at the beginning.
+    static func unmarkFinished(_ id: String) {
+        var finished = defaults.stringArray(forKey: finishedKey) ?? []
+        finished.removeAll { $0 == id }
+        defaults.set(finished, forKey: finishedKey)
+        setPosition(nil, for: id)
+    }
+
     static func markFinished(_ id: String) {
         var finished = defaults.stringArray(forKey: finishedKey) ?? []
         guard !finished.contains(id) else { return }

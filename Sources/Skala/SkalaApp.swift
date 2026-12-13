@@ -4,28 +4,27 @@ import SwiftUI
 struct SkalaApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var app
 
+    /// The menu bar item is AppKit (StatusMenu), so the app needs no SwiftUI
+    /// scene of its own yet. The media window will be one.
     var body: some Scene {
-        MenuBarExtra {
-            MenuContent(stations: app.stations, player: app.player, loginItem: app.loginItem)
-        } label: {
-            MenuLabel(player: app.player)
-        }
-        .menuBarExtraStyle(.menu)
+        Settings { EmptyView() }
     }
 }
 
-/// Owns the model from launch on. SwiftUI builds the menu content only when
-/// the menu opens, but the media keys must work before that.
+/// Owns the model from launch on, so that the media keys work before the
+/// menu opens for the first time.
 final class AppDelegate: NSObject, NSApplicationDelegate {
     let stations = StationList()
     let player = Player()
     let loginItem = LoginItem()
     private var controlCenter: ControlCenter?
+    private var statusMenu: StatusMenu?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         stations.onReload = { [player] in player.adopt($0) }
         stations.start()
         controlCenter = ControlCenter(player: player, stations: stations)
+        statusMenu = StatusMenu(player: player, stations: stations, loginItem: loginItem)
     }
 
     /// Stopping saves the position of an on-demand show.
