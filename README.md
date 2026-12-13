@@ -53,6 +53,31 @@ Skala reloads the file when you save it.
 
 The order in the file is the order in the menu.
 
+## Groups
+
+A group shows as a submenu. A static group holds stations and other groups:
+
+```json
+{ "group": "ARD", "stations": [
+    { "name": "radioeins", "url": "https://dispatcher.rndfnk.com/rbb/radioeins/live/mp3/128/stream.mp3" },
+    { "name": "Inforadio", "url": "https://dispatcher.rndfnk.com/rbb/inforadio/live/mp3/128/stream.mp3" }
+]}
+```
+
+A dynamic group gets its channels from a `source`. Skala reads the source at launch, when the station file changes, after the Mac wakes, and once an hour. Two sources work today:
+
+```json
+{ "group": "Bandcamp", "stations": [
+    { "group": "Radio", "source": "https://bandcamp.com/radio" },
+    { "group": "Daily", "source": "https://daily.bandcamp.com", "exclude": ["album-of-the-day"] }
+]}
+```
+
+- `https://bandcamp.com/radio` lists the Bandcamp Radio series. `exclude` takes series names from the URL, for example `the-metal-show`.
+- `https://daily.bandcamp.com` lists the newest Bandcamp Daily articles from its RSS feed. Each article is a channel. `exclude` takes sections, for example `album-of-the-day`.
+
+A group that holds the playing channel shows a dash in the menu.
+
 ## Bandcamp Radio
 
 A Bandcamp Radio series is a channel too. Use the series page as `url`:

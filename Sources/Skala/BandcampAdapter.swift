@@ -39,6 +39,24 @@ nonisolated struct BandcampAdapter: Adapter {
     /// The stream of a show carries no ICY titles. The timeline gives the tracks.
     func nowPlaying(for signal: Signal, on station: Station) -> NowPlaying? { nil }
 
+    /// The radio page lists the series: https://bandcamp.com/radio.
+    func lists(_ source: URL) -> Bool {
+        guard let host = source.host()?.lowercased(), host == "bandcamp.com" || host == "www.bandcamp.com" else { return false }
+        return source.pathComponents.filter { $0 != "/" } == ["radio"]
+    }
+
+    /// The series of the radio page, as channels. `exclude` takes series slugs.
+    func channels(in source: URL, exclude: [String]) async throws -> [Station] {
+        let page = try Self.decode(RadioPage.self, from: try await Self.fetch(source))
+        return Self.channels(page.appData.radioFranchiseNavItems, exclude: exclude)
+    }
+
+    static func channels(_ items: [RadioPage.Series], exclude: [String]) -> [Station] {
+        items.filter { !exclude.contains($0.slug) }.compactMap { series in
+            URL(string: "https://bandcamp.com/radio/\(series.slug)").map { Station(name: series.title, url: $0) }
+        }
+    }
+
     // MARK: Parsing, without network
 
     /// The series slug of a channel URL, or nil when the URL is not a series page.
@@ -161,6 +179,15 @@ nonisolated struct BandcampAdapter: Adapter {
     }
 
     // MARK: Page data, only the fields skala uses
+
+    struct RadioPage: Decodable {
+        let appData: AppData
+        struct AppData: Decodable { let radioFranchiseNavItems: [Series] }
+        struct Series: Decodable {
+            let title: String
+            let slug: String
+        }
+    }
 
     struct SeriesPage: Decodable {
         let appData: AppData

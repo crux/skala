@@ -10,7 +10,7 @@ struct StationTests {
               {"name": "B", "url": "https://b.example/stream", "ignoreTitles": ["Slogan"]}
             ]}
             """
-        let stations = try StationFile.decode(Data(json.utf8))
+        let stations = try StationFile.decode(Data(json.utf8)).flatMap(\.stations)
         #expect(stations.map(\.name) == ["A", "B"])
         #expect(stations[0].ignoreTitles.isEmpty)
         #expect(stations[1].ignoreTitles == ["Slogan"])
@@ -34,7 +34,7 @@ struct StationTests {
     @Test func exampleFileIsValid() throws {
         let root = URL(filePath: #filePath)
             .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-        let stations = try StationFile.decode(Data(contentsOf: root.appending(path: "stations.example.json")))
+        let stations = try StationFile.decode(Data(contentsOf: root.appending(path: "stations.example.json"))).flatMap(\.stations)
         #expect(!stations.isEmpty)
     }
 }

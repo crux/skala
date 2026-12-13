@@ -15,16 +15,20 @@ struct SkalaApp: App {
 /// menu opens for the first time.
 final class AppDelegate: NSObject, NSApplicationDelegate {
     let stations = StationList()
+    let lists = ChannelLists()
     let player = Player()
     let loginItem = LoginItem()
     private var controlCenter: ControlCenter?
     private var statusMenu: StatusMenu?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        stations.onReload = { [player] in player.adopt($0) }
+        stations.onReload = { [stations, lists, player] in
+            player.adopt(stations.stations)
+            lists.update(stations.sources)
+        }
         stations.start()
-        controlCenter = ControlCenter(player: player, stations: stations)
-        statusMenu = StatusMenu(player: player, stations: stations, loginItem: loginItem)
+        controlCenter = ControlCenter(player: player, stations: stations, lists: lists)
+        statusMenu = StatusMenu(player: player, stations: stations, lists: lists, loginItem: loginItem)
     }
 
     /// Stopping saves the position of an on-demand show.

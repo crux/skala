@@ -17,10 +17,19 @@ nonisolated protocol Adapter: Sendable {
 
     /// What a signal of the stream means. Nil keeps the current value on screen.
     func nowPlaying(for signal: Signal, on station: Station) -> NowPlaying?
+
+    /// True when the adapter can list the channels of this source, for a dynamic group.
+    func lists(_ source: URL) -> Bool
+
+    /// The channels of a source, in the source's order. Entries whose section
+    /// is in `exclude` are left out, for example "album-of-the-day".
+    func channels(in source: URL, exclude: [String]) async throws -> [Station]
 }
 
 nonisolated extension Adapter {
     func website(for station: Station) async -> URL? { station.website }
+    func lists(_ source: URL) -> Bool { false }
+    func channels(in source: URL, exclude: [String]) async throws -> [Station] { [] }
 }
 
 /// What the player plays.
@@ -126,5 +135,10 @@ nonisolated enum Adapters {
 
     static func adapter(for url: URL) -> any Adapter {
         all.first { $0.matches(url) } ?? ICYAdapter()
+    }
+
+    /// The adapter that lists the channels of a dynamic group's source, if any.
+    static func lister(for source: URL) -> (any Adapter)? {
+        all.first { $0.lists(source) }
     }
 }

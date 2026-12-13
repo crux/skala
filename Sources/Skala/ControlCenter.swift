@@ -8,24 +8,29 @@ import Observation
 final class ControlCenter {
     private let player: Player
     private let stations: StationList
+    private let lists: ChannelLists
 
-    init(player: Player, stations: StationList) {
+    init(player: Player, stations: StationList, lists: ChannelLists) {
         self.player = player
         self.stations = stations
+        self.lists = lists
         registerCommands()
         track()
     }
 
     private func registerCommands() {
         let commands = MPRemoteCommandCenter.shared()
-        handle(commands.togglePlayPauseCommand) { $0.player.toggle(in: $0.stations.stations) }
-        handle(commands.playCommand) { if !$0.player.isActive { $0.player.toggle(in: $0.stations.stations) } }
+        handle(commands.togglePlayPauseCommand) { $0.player.toggle(in: $0.allStations) }
+        handle(commands.playCommand) { if !$0.player.isActive { $0.player.toggle(in: $0.allStations) } }
         // A show pauses, a live stream stops.
         handle(commands.pauseCommand) { $0.player.pause() }
         handle(commands.stopCommand) { $0.player.stop() }
         handle(commands.nextTrackCommand) { $0.player.skipTrack() }
         handle(commands.previousTrackCommand) { $0.player.previousTrack() }
     }
+
+    /// The stations of the file and of the dynamic lists, for "play" without a current station.
+    private var allStations: [Station] { stations.stations + lists.allStations }
 
     private func handle(_ command: MPRemoteCommand, _ action: @escaping @Sendable @MainActor (ControlCenter) -> Void) {
         command.isEnabled = true

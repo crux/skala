@@ -12,6 +12,7 @@ import UniformTypeIdentifiers
 final class StatusMenu: NSObject, NSMenuDelegate {
     private let player: Player
     private let stations: StationList
+    private let lists: ChannelLists
     private let loginItem: LoginItem
     private let statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
     private let menu = NSMenu()
@@ -19,9 +20,10 @@ final class StatusMenu: NSObject, NSMenuDelegate {
     private var builtStructure: Structure?
     private var refreshTimer: Timer?
 
-    init(player: Player, stations: StationList, loginItem: LoginItem) {
+    init(player: Player, stations: StationList, lists: ChannelLists, loginItem: LoginItem) {
         self.player = player
         self.stations = stations
+        self.lists = lists
         self.loginItem = loginItem
         super.init()
         menu.delegate = self
@@ -74,7 +76,9 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         let website: URL?
         let link: URL?
         let station: URL?
-        let stations: [Station]
+        let entries: [Entry]
+        let lists: [URL: [Station]]
+        let listProblems: [URL: String]
         let problem: String?
         let loginEnabled: Bool
     }
@@ -83,9 +87,12 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         Structure(
             statusLines: statusLines.count, state: player.state, onDemand: player.isOnDemand,
             hasTitle: player.title != nil, website: player.website, link: player.nowPlaying?.link,
-            station: player.station?.url, stations: stations.stations, problem: stations.problem,
-            loginEnabled: loginItem.isEnabled)
+            station: player.station?.url, entries: stations.entries, lists: lists.lists,
+            listProblems: lists.problems, problem: stations.problem, loginEnabled: loginItem.isEnabled)
     }
+
+    /// The stations of the file and of the dynamic lists, for "Play" without a current station.
+    private var allStations: [Station] { stations.stations + lists.allStations }
 
     /// Every second while open: titles in place, a rebuild only when the structure changed.
     private func refresh() {
@@ -115,23 +122,19 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         }
         if menu.numberOfItems > 0 { menu.addItem(.separator()) }
 
-        for station in stations.stations {
-            let selected = running && player.station?.url == station.url
-            let item = add(station.name) { [weak self] in self?.select(station, selected: selected) }
-            item.state = selected ? .on : .off
-        }
+        addEntries(stations.entries, to: menu)
         if let problem = stations.problem {
             disabled(problem)
-        } else if stations.stations.isEmpty {
+        } else if stations.entries.isEmpty {
             disabled("No stations")
         }
         menu.addItem(.separator())
 
         let play = add(playLabel) { [weak self] in
             guard let self else { return }
-            self.player.toggle(in: self.stations.stations)
+            self.player.toggle(in: self.allStations)
         }
-        play.isEnabled = !(stations.stations.isEmpty && player.station == nil)
+        play.isEnabled = !(allStations.isEmpty && player.station == nil)
         if player.isOnDemand, running {
             add("Back 30 s") { [weak self] in self?.player.skip(by: -30) }
             add("Forward 30 s") { [weak self] in self?.player.skip(by: 30) }
@@ -149,17 +152,64 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         builtStructure = structure
     }
 
+    /// Stations as items, groups as submenus. A dynamic group shows the channels
+    /// its adapter listed, or "Loading…" and then the problem until a list exists.
+    private func addEntries(_ entries: [Entry], to target: NSMenu) {
+        for entry in entries {
+            switch entry {
+            case .station(let station):
+                addStation(station, to: target)
+            case .group(let name, let children):
+                let submenu = Self.submenu()
+                addEntries(children, to: submenu)
+                addSubmenu(name, submenu, holdsCurrent: children.flatMap(\.stations).contains { isCurrent($0) }, to: target)
+            case .dynamic(let name, let source, _):
+                let submenu = Self.submenu()
+                let channels = lists.lists[source] ?? []
+                if channels.isEmpty {
+                    disabled(lists.problems[source] ?? "Loading…", in: submenu)
+                }
+                channels.forEach { addStation($0, to: submenu) }
+                addSubmenu(name, submenu, holdsCurrent: channels.contains { isCurrent($0) }, to: target)
+            }
+        }
+    }
+
+    private func addStation(_ station: Station, to target: NSMenu) {
+        let selected = isCurrent(station)
+        let item = add(Self.shortened(station.name), to: target) { [weak self] in self?.select(station, selected: selected) }
+        item.state = selected ? .on : .off
+    }
+
+    /// The group item shows a dash when the playing channel is inside it.
+    private func addSubmenu(_ title: String, _ submenu: NSMenu, holdsCurrent: Bool, to target: NSMenu) {
+        let item = NSMenuItem(title: title, action: nil, keyEquivalent: "")
+        item.submenu = submenu
+        item.state = holdsCurrent ? .mixed : .off
+        target.addItem(item)
+    }
+
+    private func isCurrent(_ station: Station) -> Bool {
+        player.state != .stopped && player.station?.url == station.url
+    }
+
+    private static func submenu() -> NSMenu {
+        let submenu = NSMenu()
+        submenu.autoenablesItems = false
+        return submenu
+    }
+
     @discardableResult
-    private func add(_ title: String, key: String = "", action: @escaping @MainActor () -> Void) -> NSMenuItem {
+    private func add(_ title: String, key: String = "", to target: NSMenu? = nil, action: @escaping @MainActor () -> Void) -> NSMenuItem {
         let item = ActionItem(title: title, keyEquivalent: key, perform: action)
-        menu.addItem(item)
+        (target ?? menu).addItem(item)
         return item
     }
 
-    private func disabled(_ title: String) {
+    private func disabled(_ title: String, in target: NSMenu? = nil) {
         let item = NSMenuItem(title: title, action: nil, keyEquivalent: "")
         item.isEnabled = false
-        menu.addItem(item)
+        (target ?? menu).addItem(item)
     }
 
     // MARK: Actions

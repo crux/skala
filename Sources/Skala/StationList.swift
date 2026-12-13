@@ -2,15 +2,21 @@ import Foundation
 import Observation
 import os
 
-/// The stations from `~/.config/skala/stations.json`.
+/// The station list from `~/.config/skala/stations.json`: stations and groups.
 /// Reloads by itself when the file changes.
 @Observable
 final class StationList {
-    private(set) var stations: [Station] = []
+    /// The entries as the file has them, with their groups.
+    private(set) var entries: [Entry] = []
     /// A message for the menu when the file cannot be read.
     private(set) var problem: String?
     /// Called after each successful load.
-    @ObservationIgnored var onReload: (([Station]) -> Void)?
+    @ObservationIgnored var onReload: (() -> Void)?
+
+    /// All stations of the file, also those in static groups.
+    var stations: [Station] { entries.flatMap(\.stations) }
+    /// The sources of the dynamic groups.
+    var sources: [Source] { entries.flatMap(\.sources) }
 
     let fileURL: URL
     @ObservationIgnored private var watcher: (any DispatchSourceFileSystemObject)?
@@ -31,10 +37,10 @@ final class StationList {
 
     func load() {
         do {
-            stations = try StationFile.decode(Data(contentsOf: fileURL))
+            entries = try StationFile.decode(Data(contentsOf: fileURL))
             problem = nil
-            log.info("loaded \(self.stations.count) stations")
-            onReload?(stations)
+            log.info("loaded \(self.stations.count) stations, \(self.sources.count) dynamic groups")
+            onReload?()
         } catch {
             problem = "\(fileURL.lastPathComponent): \(Self.describe(error))"
             log.error("cannot load \(self.fileURL.path, privacy: .public): \(error)")

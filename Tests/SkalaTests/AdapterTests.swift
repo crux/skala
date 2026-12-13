@@ -63,7 +63,7 @@ struct AdapterTests {
 
     @Test func stationFileReadsWebsite() throws {
         let json = #"{"stations": [{"name": "A", "url": "https://a.example/s", "website": "https://a.example"}]}"#
-        let stations = try StationFile.decode(Data(json.utf8))
+        let stations = try StationFile.decode(Data(json.utf8)).flatMap(\.stations)
         #expect(stations[0].website?.absoluteString == "https://a.example")
     }
 }

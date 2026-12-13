@@ -57,6 +57,38 @@ nonisolated struct DailyAdapter: Adapter {
     /// The tracks carry no ICY titles. The timeline gives the track.
     func nowPlaying(for signal: Signal, on station: Station) -> NowPlaying? { nil }
 
+    /// Daily itself is a source: its RSS feed lists the newest articles (D10).
+    func lists(_ source: URL) -> Bool {
+        source.host()?.lowercased() == Self.host && source.pathComponents.filter { $0 != "/" }.isEmpty
+    }
+
+    /// The articles of the feed as channels, newest first. Each one is an
+    /// article channel. `exclude` takes section names such as "album-of-the-day".
+    func channels(in source: URL, exclude: [String]) async throws -> [Station] {
+        guard let feed = URL(string: "https://\(Self.host)/feed") else { return [] }
+        let channels = Self.feedChannels(in: try await BandcampAdapter.fetch(feed, source: Self.source), exclude: exclude)
+        guard !channels.isEmpty else { throw AdapterError.pageFormatChanged(Self.source) }
+        return channels
+    }
+
+    /// The items of the RSS feed: title and link, only articles of daily.bandcamp.com,
+    /// without the excluded sections. Radio episodes are not Daily articles.
+    static func feedChannels(in xml: String, exclude: [String]) -> [Station] {
+        xml.matches(of: /<item>(.*?)<\/item>/.dotMatchesNewlines()).compactMap { match -> Station? in
+            let item = match.output.1
+            guard let rawTitle = item.firstMatch(of: /<title>(.*?)<\/title>/.dotMatchesNewlines())?.output.1,
+                  let rawLink = item.firstMatch(of: /<link>(.*?)<\/link>/.dotMatchesNewlines())?.output.1,
+                  let url = URL(string: rawLink.trimmingCharacters(in: .whitespacesAndNewlines)),
+                  case .article(let section, _)? = form(of: url),
+                  !exclude.contains(section)
+            else { return nil }
+            let title = BandcampAdapter.unescape(rawTitle
+                .replacing("<![CDATA[", with: "").replacing("]]>", with: "")[...])
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            return title.isEmpty ? nil : Station(name: title, url: url)
+        }
+    }
+
     // MARK: Parsing, without network
 
     static func form(of url: URL) -> Form? {

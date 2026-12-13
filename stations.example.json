@@ -8,6 +8,13 @@
       "name": "radioeins",
       "url": "https://dispatcher.rndfnk.com/rbb/radioeins/live/mp3/128/stream.mp3",
       "ignoreTitles": ["radioeins vom rbb", "nur für Erwachsene", "www.radioeins.de"]
+    },
+    {
+      "group": "Bandcamp",
+      "stations": [
+        { "group": "Radio", "source": "https://bandcamp.com/radio" },
+        { "group": "Daily", "source": "https://daily.bandcamp.com", "exclude": ["album-of-the-day"] }
+      ]
     }
   ]
 }
