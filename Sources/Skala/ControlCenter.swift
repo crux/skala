@@ -10,13 +10,13 @@ final class ControlCenter {
     private let player: Player
     private let stations: StationList
     private let lists: ChannelLists
-    private var artworkCache: [URL: NSImage] = [:]
-    private var loadingArtwork: URL?
+    private let info: InfoStore
 
-    init(player: Player, stations: StationList, lists: ChannelLists) {
+    init(player: Player, stations: StationList, lists: ChannelLists, info: InfoStore) {
         self.player = player
         self.stations = stations
         self.lists = lists
+        self.info = info
         registerCommands()
         track()
     }
@@ -96,23 +96,15 @@ final class ControlCenter {
 
     // MARK: Artwork
 
-    /// The album art of the current track, loaded once. The Skala icon stands in
-    /// for a live station without artwork, and while an image loads.
+    /// The album art of the current track, from the store of facts. Control
+    /// Center posts a need for it; when the image arrives, the observation of the
+    /// store runs update() again. The Skala icon stands in for a live station
+    /// without artwork, and while an image loads.
     private func artwork(for url: URL?) -> NSImage {
         let icon = NSApp.applicationIconImage ?? NSImage()
         guard let url else { return icon }
-        if let image = artworkCache[url] { return image }
-        if loadingArtwork != url {
-            loadingArtwork = url
-            Task { [weak self] in
-                guard let (data, _) = try? await URLSession.shared.data(from: url), let image = NSImage(data: data),
-                      let self else { return }
-                if self.artworkCache.count > 50 { self.artworkCache.removeAll() }
-                self.artworkCache[url] = image
-                self.update()
-            }
-        }
-        return icon
+        info.need(.image(url), priority: .playing)
+        return info.image(url) ?? icon
     }
 
     /// The system calls the handler on its own background queue, not on the main

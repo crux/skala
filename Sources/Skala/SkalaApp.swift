@@ -14,13 +14,22 @@ struct SkalaApp: App {
 /// Owns the model from launch on, so that the media keys work before the
 /// menu opens for the first time.
 final class AppDelegate: NSObject, NSApplicationDelegate {
+    /// The store of facts for the augmentation: website, images, channel lists.
+    let info: InfoStore
     let stations = StationList()
-    let lists = ChannelLists()
-    let player = Player()
+    let lists: ChannelLists
+    let player: Player
     let loginItem = LoginItem()
     private var controlCenter: ControlCenter?
     private var statusMenu: StatusMenu?
     private var mainWindow: MainWindowController?
+
+    override init() {
+        info = InfoStore()
+        lists = ChannelLists(info: info)
+        player = Player(info: info)
+        super.init()
+    }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         stations.onReload = { [stations, lists, player] in
@@ -28,9 +37,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             lists.update(stations.sources)
         }
         stations.start()
-        controlCenter = ControlCenter(player: player, stations: stations, lists: lists)
+        controlCenter = ControlCenter(player: player, stations: stations, lists: lists, info: info)
         statusMenu = StatusMenu(player: player, stations: stations, lists: lists, loginItem: loginItem)
-        let window = MainWindowController(player: player, stations: stations, lists: lists)
+        let window = MainWindowController(player: player, stations: stations, lists: lists, info: info)
         statusMenu?.showWindow = { window.show() }
         mainWindow = window
     }

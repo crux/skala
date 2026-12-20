@@ -133,6 +133,11 @@ The media keys control what is running. They do not switch stations; that is the
 
 Skala takes the media keys only after you play a station for the first time.
 
+## Files
+
+- `~/.config/skala/stations.json`: your stations and groups. This is yours; keep it in a backup.
+- `~/.cache/skala`: what Skala has found out about your stations, for example their websites. You can delete it at any time; Skala finds it again. Skala marks the folder as excluded from Time Machine backups.
+
 ## Log
 
     /usr/bin/log stream --predicate 'subsystem == "com.crux.skala"'

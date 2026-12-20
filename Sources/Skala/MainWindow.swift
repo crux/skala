@@ -8,12 +8,14 @@ final class MainWindowController: NSObject, NSWindowDelegate {
     private let player: Player
     private let stations: StationList
     private let lists: ChannelLists
+    private let info: InfoStore
     private var window: NSWindow?
 
-    init(player: Player, stations: StationList, lists: ChannelLists) {
+    init(player: Player, stations: StationList, lists: ChannelLists, info: InfoStore) {
         self.player = player
         self.stations = stations
         self.lists = lists
+        self.info = info
     }
 
     func show() {
@@ -29,7 +31,7 @@ final class MainWindowController: NSObject, NSWindowDelegate {
     }
 
     private func makeWindow() -> NSWindow {
-        let hosting = NSHostingController(rootView: MainView(player: player, stations: stations, lists: lists))
+        let hosting = NSHostingController(rootView: MainView(player: player, stations: stations, lists: lists, info: info))
         hosting.sizingOptions = []
         let window = NSWindow(contentViewController: hosting)
         window.title = "Skala"
@@ -54,6 +56,7 @@ struct MainView: View {
     let player: Player
     let stations: StationList
     let lists: ChannelLists
+    let info: InfoStore
     @State private var selection: SidebarItem? = .nowPlaying
 
     var body: some View {
@@ -70,7 +73,7 @@ struct MainView: View {
                     ContentList(player: player)
                 }
                 Divider()
-                NowPlayingBar(player: player, allStations: stations.stations + lists.allStations)
+                NowPlayingBar(player: player, info: info, allStations: stations.stations + lists.allStations)
             }
         }
     }
@@ -282,6 +285,7 @@ struct ContentList: View {
 /// Now playing at the bottom: artwork, titles, position, controls and links.
 struct NowPlayingBar: View {
     let player: Player
+    let info: InfoStore
     let allStations: [Station]
     @State private var scrub: Double?
 
@@ -308,7 +312,7 @@ struct NowPlayingBar: View {
     @ViewBuilder
     private var artwork: some View {
         if let url = player.nowPlaying?.artwork {
-            AsyncImage(url: url) { image in image.resizable().scaledToFill() } placeholder: { Color.secondary.opacity(0.15) }
+            StoreImage(info: info, url: url)
         } else {
             Image(nsImage: NSApp.applicationIconImage).resizable()
         }
@@ -372,5 +376,30 @@ struct NowPlayingBar: View {
         }
         .buttonStyle(.link)
         .font(.caption)
+    }
+}
+
+/// An image from the store of facts. It posts a need while it is visible and
+/// withdraws it when it goes away (A3). The window and Control Center share
+/// one image cache, so a cover loads once.
+struct StoreImage: View {
+    let info: InfoStore
+    let url: URL
+    @State private var owner = UUID()
+
+    var body: some View {
+        Group {
+            if let image = info.image(url) {
+                Image(nsImage: image).resizable().scaledToFill()
+            } else {
+                Color.secondary.opacity(0.15)
+            }
+        }
+        .onAppear { info.need(.image(url), priority: .visible, owner: owner) }
+        .onChange(of: url) { old, new in
+            info.release(.image(old), owner: owner)
+            info.need(.image(new), priority: .visible, owner: owner)
+        }
+        .onDisappear { info.release(.image(url), owner: owner) }
     }
 }

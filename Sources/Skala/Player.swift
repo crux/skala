@@ -21,8 +21,8 @@ final class Player {
     private(set) var station: Station?
     /// What the adapter made of the stream's signals, or the current track of a show.
     private(set) var nowPlaying: NowPlaying?
-    /// The channel's website, or the page of the show that plays. Nil until known.
-    private(set) var website: URL?
+    /// The page of the on-demand item that plays, for example a show page.
+    private(set) var page: URL?
     private(set) var state: State = .stopped
     /// The title of an on-demand show, for example "Rosetta, 4 Dec 2026".
     private(set) var showTitle: String?
@@ -41,6 +41,12 @@ final class Player {
     /// Playing, or about to play. False when stopped or paused.
     var isActive: Bool { state != .stopped && state != .paused }
     var isOnDemand: Bool { duration != nil }
+    /// For Open Website: the station's own override, else the page of the item
+    /// that plays, else the website the store found (augmentation).
+    var website: URL? {
+        guard let station else { return nil }
+        return station.website ?? page ?? info.website(station.url)
+    }
     /// One line for the menu and for Copy Title.
     var title: String? { nowPlaying?.line }
 
@@ -49,8 +55,8 @@ final class Player {
     /// Counts starts and stops, so that a late resolve result for an earlier start is dropped.
     @ObservationIgnored private var generation = 0
     @ObservationIgnored private var resolveTask: Task<Void, Never>?
-    @ObservationIgnored private var websiteTask: Task<Void, Never>?
-    @ObservationIgnored private var websites: [URL: URL] = [:]
+    /// The store of facts. The player asks it for the station's website.
+    @ObservationIgnored private let info: InfoStore
     /// A seek that waits until the new item is ready to play.
     @ObservationIgnored private var pendingSeek: TimeInterval?
     /// True while a seek runs. The clock ticks still report the old position then.
@@ -77,7 +83,8 @@ final class Player {
     private static let lastStationKey = "lastStationURL"
     private static let seekScale: CMTimeScale = 600
 
-    init() {
+    init(info: InfoStore) {
+        self.info = info
         titleTask = Task { [weak self, titles = metadata.titles] in
             for await raw in titles { self?.received(title: raw) }
         }
@@ -110,7 +117,7 @@ final class Player {
         adapter = Adapters.adapter(for: station.url)
         UserDefaults.standard.set(station.url.absoluteString, forKey: Self.lastStationKey)
         retries = 0
-        lookUpWebsite(for: station)
+        info.need(.website(station.url), priority: .playing)
         start()
     }
 
@@ -125,7 +132,6 @@ final class Player {
         state = .stopped
         nowPlaying = nil
         clearShow()
-        if let station { website = station.website ?? websites[station.url] }
     }
 
     /// Pauses an on-demand show. A live stream has no pause; it stops.
@@ -243,7 +249,6 @@ final class Player {
     func adopt(_ stations: [Station]) {
         guard let station, let fresh = stations.first(where: { $0.url == station.url }) else { return }
         self.station = fresh
-        if playable?.page == nil { website = fresh.website ?? websites[fresh.url] }
     }
 
     /// The play position for Control Center, read without observation.
@@ -298,7 +303,7 @@ final class Player {
         self.playable = playable
         showTitle = playable.title
         contents = playable.contents
-        if let page = playable.page { website = page }
+        page = playable.page
         if case .onDemand(let length) = playable.mode {
             duration = length
             // A retry continues where the stream dropped; a new start where the memory says.
@@ -348,6 +353,7 @@ final class Player {
 
     private func clearShow() {
         playable = nil
+        page = nil
         contents = []
         showTitle = nil
         duration = nil
@@ -472,22 +478,6 @@ final class Player {
         // Nil from the adapter keeps the previous value on screen.
         guard let station, let value = adapter.nowPlaying(for: .icyTitle(raw), on: station) else { return }
         nowPlaying = value
-    }
-
-    /// Finds the website next to the playback and keeps it per channel.
-    private func lookUpWebsite(for station: Station) {
-        websiteTask?.cancel()
-        if let known = station.website ?? websites[station.url] {
-            website = known
-            return
-        }
-        website = nil
-        let adapter = self.adapter
-        websiteTask = Task { [weak self] in
-            guard let found = await adapter.website(for: station), !Task.isCancelled, let self else { return }
-            self.websites[station.url] = found
-            if self.station?.url == station.url, self.playable?.page == nil { self.website = found }
-        }
     }
 
     private func lastStation(in stations: [Station]) -> Station? {
