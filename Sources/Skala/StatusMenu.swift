@@ -166,6 +166,12 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         }
         login.state = loginItem.isEnabled ? .on : .off
         menu.addItem(.separator())
+        // The standard panel shows the version and the build, also of the dev app.
+        let name = Bundle.main.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String ?? "Skala"
+        add("About \(name)") {
+            NSApp.activate()
+            NSApp.orderFrontStandardAboutPanel(nil)
+        }
         add("Quit Skala", key: "q") { NSApplication.shared.terminate(nil) }
 
         builtStructure = structure

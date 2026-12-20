@@ -21,18 +21,33 @@ It stays a radio, not a music library: no queue, no downloads, no account. What 
 
 ## Install
 
-There is no download yet. Build it from source:
+Skala runs on macOS 27 or later, on Apple silicon.
 
-- macOS 27 or later, Apple silicon.
-- The Swift toolchain (Swift 6.2 or later) from Xcode or the Command Line Tools. You never need to open the Xcode window.
+### Download
+
+Download `Skala-<version>.dmg` from the [releases page](https://github.com/crux/skala/releases), open it and drag **Skala** to **Applications**. Each DMG has a `.sha256` file next to it. It shows that the download is complete. It does not prove where the file comes from.
+
+Skala is not notarized: this project chooses not to let Apple be the gatekeeper. So macOS blocks the first start once:
+
+1. Open **Skala** from Applications. macOS shows a warning. Click **Done**.
+2. Open **System Settings → Privacy & Security**. Scroll to **Security**.
+3. Click **Open Anyway** next to the message about Skala, and confirm.
+
+macOS remembers the decision. Later starts show no warning. Skala appears in the menu bar. **Launch at Login** in the menu starts it with your Mac.
+
+### Dev builds
+
+The pre-release **dev** on the releases page always holds the newest build of `main`: `Skala-dev.dmg`. It installs as **Skala (dev)** next to Skala, with its own settings, and shares `~/.config/skala` with it. Run one of them at a time. The first start needs the same Gatekeeper step. **About Skala (dev)** in the menu shows the exact version, for example `0.1.0-3-g9c5473e`: three commits after 0.1.0.
+
+### From source
+
+You need the Swift toolchain (Swift 6.2 or later) with the macOS 27 SDK, from Xcode 27 or its Command Line Tools. You never need to open the Xcode window.
 
 ```sh
 git clone https://github.com/crux/skala.git
 cd skala
 make install    # builds Skala.app and copies it to ~/Applications
 ```
-
-Then start Skala from `~/Applications`. It appears in the menu bar. **Launch at Login** in the menu starts it with your Mac.
 
 ## Stations
 
@@ -206,6 +221,10 @@ Such tracks then have no cover, also those that Skala looked up before, and a ti
 - `~/.config/skala/history/`: your listening history, one file per month (`2026-12.jsonl`). Each line is one item that played for at least 30 seconds: start, end, channel, artist, title, album, year, cover and link; for a Bandcamp show also the show page and the position. Your likes are lines in the same files. Skala only appends to these files. They are plain text: read them with any editor, `jq` or a spreadsheet.
 - `~/.cache/skala`: what Skala has found out about your stations and tracks, for example websites and covers. You can delete it at any time; Skala finds it again. Skala marks the folder as excluded from Time Machine backups.
 
+## Platform support
+
+Skala runs on macOS 27 or later, on Apple silicon. It needs the macOS 27 SDK to build. Older macOS versions and Intel Macs are not supported.
+
 ## Development
 
 ```sh
@@ -215,6 +234,8 @@ make test       # run the unit tests
 make install    # copy Skala.app to ~/Applications
 ```
 
+A local build takes its version from git, as the dev builds do.
+
 The log:
 
 ```sh
@@ -222,6 +243,19 @@ The log:
 ```
 
 The icon is a layered Icon Composer document in `packaging/macos/AppIcon.icon`: an `icon.json` and SVG layers. Edit these files as text. `make icon-preview` renders the icon in light and dark appearance with Apple's renderer and opens the images. `make build` compiles the icon into the app.
+
+## Releasing
+
+For maintainers. Releases come only from CI, on GitHub's macOS 27 runner (`xcode-27`) with Xcode 27.3.
+
+- **Every push to `main`** runs the build and the tests (workflow CI). When they pass, CI replaces the pre-release **dev** with a new `Skala-dev.dmg`. Pushes that change only documentation skip both.
+- **A release:** commit and push to `main`, then run `make release VERSION=0.1.x`. The target checks the repo, creates the tag `v0.1.x` and pushes it. The workflow Release builds `Skala-0.1.x.dmg` with its `.sha256` and creates the GitHub release. The notes list the commit subjects since the previous release.
+- **Versions** stay in the series 0.1: 0.1.0, 0.1.1, 0.1.2 and so on. `make release` refuses another version. `VERSION_SERIES` in `release.env` sets the series.
+- The tag `dev` belongs to CI. Never push it by hand. Switch off "push all tags" in Git clients such as Fork.
+
+The app is signed ad hoc, without an Apple developer account and without notarization. No secrets are needed: the workflows use the token that GitHub gives each run.
+
+The moving parts: `Makefile`, `release.env`, `scripts/`, `.github/workflows/`.
 
 ## License
 

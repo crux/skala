@@ -3,3 +3,4 @@
 /.build/
 /.swiftpm/
 /.claude/settings.local.json
+/dist/

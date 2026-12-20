@@ -1,0 +1,46 @@
+name: Release
+
+# Runs on a release tag pushed by `make release VERSION=x.y.z`.
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  # The same Xcode as on the development Mac. The runner's default is older.
+  DEVELOPER_DIR: /Applications/Xcode_27.3.app/Contents/Developer
+
+jobs:
+  release:
+    # macOS 27 on Apple silicon with Xcode 27 (the app needs the macOS 27 SDK).
+    runs-on: xcode-27
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+        with:
+          fetch-depth: 0   # full history and tags: release notes need the previous tag
+
+      - name: Version from tag
+        run: echo "VERSION=${GITHUB_REF_NAME#v}" >> "$GITHUB_ENV"
+
+      - name: Toolchain
+        run: swift --version
+
+      - name: Check (release gate)
+        run: make check
+
+      - name: Build the DMG
+        run: make dmg VERSION="$VERSION"
+
+      - name: Publish GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: make publish VERSION="$VERSION"

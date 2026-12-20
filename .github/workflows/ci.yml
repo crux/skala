@@ -1,0 +1,58 @@
+name: CI
+
+# Every push to main and every pull request: build and test. A push to
+# main then also builds the dev channel: the rolling pre-release "dev"
+# with Skala-dev.dmg. Pushes that change only documentation skip both.
+
+on:
+  push:
+    branches: [main]
+    paths-ignore: ['**.md', 'docs/**', 'LICENSE']
+  pull_request:
+    branches: [main]
+    paths-ignore: ['**.md', 'docs/**', 'LICENSE']
+
+permissions:
+  contents: read
+
+env:
+  # The same Xcode as on the development Mac. The runner's default is older.
+  DEVELOPER_DIR: /Applications/Xcode_27.3.app/Contents/Developer
+
+jobs:
+  check:
+    # macOS 27 on Apple silicon with Xcode 27 (the app needs the macOS 27 SDK).
+    runs-on: xcode-27
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      - name: Toolchain
+        run: swift --version
+
+      - name: Check (build + test)
+        run: make check
+
+  dev:
+    # Only for pushes to main, and only after the check passed.
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: check
+    runs-on: xcode-27
+    permissions:
+      contents: write
+    concurrency:
+      group: dev
+      cancel-in-progress: true
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+        with:
+          fetch-depth: 0   # the version from git needs the history and the tags
+
+      - name: Build the dev DMG
+        run: make dmg-dev
+
+      - name: Publish the dev pre-release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: make publish-dev
