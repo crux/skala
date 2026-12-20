@@ -58,7 +58,7 @@ struct MainView: View {
 
     var body: some View {
         NavigationSplitView {
-            Sidebar(player: player, stations: stations, selection: $selection)
+            Sidebar(player: player, stations: stations, lists: lists, selection: $selection)
                 .navigationSplitViewColumnWidth(min: 170, ideal: 210)
         } detail: {
             VStack(spacing: 0) {
@@ -111,6 +111,7 @@ struct MainView: View {
 struct Sidebar: View {
     let player: Player
     let stations: StationList
+    let lists: ChannelLists
     @Binding var selection: SidebarItem?
 
     var body: some View {
@@ -127,9 +128,16 @@ struct Sidebar: View {
             ForEach(Array(stations.entries.enumerated()), id: \.offset) { _, entry in
                 switch entry {
                 case .group(let name, let children):
-                    Section(name) { groupRows(children, path: name) }
+                    Section {
+                        groupRows(children, path: name)
+                    } header: {
+                        HStack {
+                            Text(name)
+                            if holdsCurrent(entry) { Image(systemName: "speaker.wave.2.fill").foregroundStyle(.tint) }
+                        }
+                    }
                 case .dynamic(let name, _, _):
-                    Label(name, systemImage: "list.bullet").tag(SidebarItem.group(name))
+                    groupLabel(name, path: name, playing: holdsCurrent(entry))
                 case .station:
                     EmptyView()
                 }
@@ -145,8 +153,28 @@ struct Sidebar: View {
             case .station(let station):
                 StationRow(station: station, player: player)
             case .group(let name, _), .dynamic(let name, _, _):
-                Label(name, systemImage: "list.bullet").tag(SidebarItem.group("\(path)/\(name)"))
+                groupLabel(name, path: "\(path)/\(name)", playing: holdsCurrent(child))
             }
+        }
+    }
+
+    /// A group row; the speaker shows that one of its channels plays (4b).
+    private func groupLabel(_ name: String, path: String, playing: Bool) -> some View {
+        HStack {
+            Label(name, systemImage: "list.bullet")
+            Spacer()
+            if playing { Image(systemName: "speaker.wave.2.fill").foregroundStyle(.tint) }
+        }
+        .tag(SidebarItem.group(path))
+    }
+
+    /// True when the playing channel is this entry or inside it.
+    private func holdsCurrent(_ entry: Entry) -> Bool {
+        guard player.state != .stopped, let current = player.station?.url else { return false }
+        switch entry {
+        case .station(let station): return station.url == current
+        case .group(_, let children): return children.contains { holdsCurrent($0) }
+        case .dynamic(_, let source, _): return lists.lists[source]?.contains { $0.url == current } ?? false
         }
     }
 }
@@ -156,7 +184,7 @@ struct StationRow: View {
     let player: Player
 
     var body: some View {
-        Button { player.play(station) } label: {
+        Button(action: select) {
             HStack {
                 Text(station.name).lineLimit(1)
                 Spacer()
@@ -167,6 +195,13 @@ struct StationRow: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+    }
+
+    /// A click plays the station. On the playing station it does nothing, so a
+    /// double click does not restart the stream; a paused show resumes (4b).
+    private func select() {
+        guard player.station?.url == station.url, player.state != .stopped else { return player.play(station) }
+        if player.state == .paused { player.resume() }
     }
 }
 
@@ -295,14 +330,16 @@ struct NowPlayingBar: View {
 
     private var controls: some View {
         HStack(spacing: 18) {
-            Button { player.skip(by: -30) } label: { Image(systemName: "gobackward.30") }
-                .disabled(!player.isOnDemand).help("Back 30 s")
+            // A live stream has no position: ±30 s and Skip appear only on demand (4b).
+            if player.isOnDemand {
+                Button { player.skip(by: -30) } label: { Image(systemName: "gobackward.30") }.help("Back 30 s")
+            }
             Button { player.toggle(in: allStations) } label: { Image(systemName: playSymbol).font(.title2) }
                 .help(player.isActive ? (player.isOnDemand ? "Pause" : "Stop") : "Play")
-            Button { player.skip(by: 30) } label: { Image(systemName: "goforward.30") }
-                .disabled(!player.isOnDemand).help("Forward 30 s")
-            Button { player.skipTrack() } label: { Image(systemName: "forward.end.fill") }
-                .disabled(!player.isOnDemand).help("Skip")
+            if player.isOnDemand {
+                Button { player.skip(by: 30) } label: { Image(systemName: "goforward.30") }.help("Forward 30 s")
+                Button { player.skipTrack() } label: { Image(systemName: "forward.end.fill") }.help("Skip")
+            }
             Spacer()
             Button { player.toggleMute() } label: {
                 Image(systemName: player.isMuted ? "speaker.slash.fill" : "speaker.wave.2.fill")
