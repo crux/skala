@@ -27,6 +27,19 @@ nonisolated struct DailyAdapter: Adapter {
     func matches(_ url: URL) -> Bool { Self.form(of: url) != nil }
 
     func resolve(_ station: Station) async throws -> Playable {
+        try await resolve(station, preferred: nil)
+    }
+
+    /// The chosen album, if the channel still holds it. Otherwise the normal pick.
+    func resolve(_ station: Station, preferring item: String) async throws -> Playable {
+        do {
+            return try await resolve(station, preferred: item)
+        } catch AdapterError.allHeard, AdapterError.nothingToPlay {
+            return try await resolve(station, preferred: nil)
+        }
+    }
+
+    private func resolve(_ station: Station, preferred: String?) async throws -> Playable {
         guard let form = Self.form(of: station.url) else { throw AdapterError.nothingToPlay(Self.source) }
         let articles: [URL]
         switch form {
@@ -41,8 +54,8 @@ nonisolated struct DailyAdapter: Adapter {
             let html = try await BandcampAdapter.fetch(article, source: Self.source)
             let entries = try Self.entries(in: html)
             anyMusic = anyMusic || !entries.isEmpty
-            if let entry = entries.first(where: { !PlaybackMemory.isFinished(Self.id(of: $0.track.trackId)) }) {
-                let playable = try Self.playable(entry, article: article, title: Self.title(in: html))
+            if let entry = Self.pick(entries, preferring: preferred, isFinished: PlaybackMemory.isFinished) {
+                let playable = try Self.playable(entry, of: entries, article: article, title: Self.title(in: html))
                 Self.log.info("\(playable.id ?? "-", privacy: .public) \(playable.title ?? "-", privacy: .public)")
                 return playable
             }
@@ -119,7 +132,7 @@ nonisolated struct DailyAdapter: Adapter {
     }
 
     /// One album of an article with the track that the sampler plays.
-    struct Entry {
+    struct AlbumPick {
         let index: Int
         let count: Int
         let album: PlayerInfo
@@ -129,7 +142,7 @@ nonisolated struct DailyAdapter: Adapter {
     /// The sampler entries of an article: per album the editors' pick, or the
     /// first streamable track. Albums that do not stream are left out. An article
     /// without players has no entries; only unreadable player data is a format change.
-    static func entries(in html: String) throws -> [Entry] {
+    static func entries(in html: String) throws -> [AlbumPick] {
         guard html.contains("data-player-infos=\"") else { return [] }
         let players: [PlayerInfo]
         do {
@@ -144,11 +157,18 @@ nonisolated struct DailyAdapter: Adapter {
         return players.enumerated().compactMap { offset, album in
             let playable = (album.tracklist ?? []).filter { $0.streaming == 1 && $0.mp3 != nil }
             let pick = playable.first { $0.trackNumber != nil && $0.trackNumber == album.featuredTrackNumber } ?? playable.first
-            return pick.map { Entry(index: offset + 1, count: players.count, album: album, track: $0) }
+            return pick.map { AlbumPick(index: offset + 1, count: players.count, album: album, track: $0) }
         }
     }
 
-    static func playable(_ entry: Entry, article: URL, title: String?) throws -> Playable {
+    /// With a preferred item: that item, if this article holds it, heard or not.
+    /// Without: the first unheard entry in article order.
+    static func pick(_ entries: [AlbumPick], preferring preferred: String?, isFinished: (String) -> Bool) -> AlbumPick? {
+        if let preferred { return entries.first { id(of: $0.track.trackId) == preferred } }
+        return entries.first { !isFinished(id(of: $0.track.trackId)) }
+    }
+
+    static func playable(_ entry: AlbumPick, of entries: [AlbumPick], article: URL, title: String?) throws -> Playable {
         guard let stream = entry.track.mp3, let duration = entry.track.duration, duration > 0 else {
             throw AdapterError.pageFormatChanged(source)
         }
@@ -158,10 +178,15 @@ nonisolated struct DailyAdapter: Adapter {
             artwork: (entry.track.artId ?? entry.album.artId).flatMap(BandcampAdapter.artwork),
             link: entry.album.albumURL.flatMap { URL(string: $0) })
         let position = "Album \(entry.index) of \(entry.count)"
+        let contents = entries.map { other in
+            ContentItem(id: id(of: other.track.trackId),
+                        title: other.album.title ?? other.track.title ?? "Album \(other.index)",
+                        artist: other.track.artist, target: .item(id(of: other.track.trackId)))
+        }
         return Playable(
             url: stream, mode: .onDemand(duration: duration), id: id(of: entry.track.trackId),
             title: title.map { "\(compact($0)) · \(position)" } ?? position,
-            page: article, timeline: [Segment(start: 0, value: value)])
+            page: article, timeline: [Segment(start: 0, value: value)], contents: contents)
     }
 
     /// The article title from the page's title tag, without " | Bandcamp Daily".

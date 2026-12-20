@@ -1,0 +1,339 @@
+import AppKit
+import SwiftUI
+
+/// The media window (build step 4, design note W1–W3): an AppKit window with
+/// SwiftUI content. While it is open, Skala has a Dock icon and is in Cmd-Tab
+/// (W1). When it closes, Skala is a menu bar app again.
+final class MainWindowController: NSObject, NSWindowDelegate {
+    private let player: Player
+    private let stations: StationList
+    private let lists: ChannelLists
+    private var window: NSWindow?
+
+    init(player: Player, stations: StationList, lists: ChannelLists) {
+        self.player = player
+        self.stations = stations
+        self.lists = lists
+    }
+
+    func show() {
+        let window = self.window ?? makeWindow()
+        self.window = window
+        NSApp.setActivationPolicy(.regular)
+        window.makeKeyAndOrderFront(nil)
+        NSApp.activate()
+    }
+
+    func windowWillClose(_ notification: Notification) {
+        NSApp.setActivationPolicy(.accessory)
+    }
+
+    private func makeWindow() -> NSWindow {
+        let hosting = NSHostingController(rootView: MainView(player: player, stations: stations, lists: lists))
+        hosting.sizingOptions = []
+        let window = NSWindow(contentViewController: hosting)
+        window.title = "Skala"
+        window.styleMask = [.titled, .closable, .miniaturizable, .resizable]
+        window.setContentSize(NSSize(width: 880, height: 580))
+        window.contentMinSize = NSSize(width: 640, height: 420)
+        window.isReleasedWhenClosed = false
+        window.delegate = self
+        window.center()
+        window.setFrameAutosaveName("SkalaMainWindow")
+        return window
+    }
+}
+
+/// What the sidebar selects: the content of the current channel, or a group by its path.
+enum SidebarItem: Hashable {
+    case nowPlaying
+    case group(String)
+}
+
+struct MainView: View {
+    let player: Player
+    let stations: StationList
+    let lists: ChannelLists
+    @State private var selection: SidebarItem? = .nowPlaying
+
+    var body: some View {
+        NavigationSplitView {
+            Sidebar(player: player, stations: stations, selection: $selection)
+                .navigationSplitViewColumnWidth(min: 170, ideal: 210)
+        } detail: {
+            VStack(spacing: 0) {
+                switch selection {
+                case .group(let path):
+                    ChannelList(title: path.components(separatedBy: "/").last ?? path, player: player,
+                                channels: channels(at: path), problem: problem(at: path))
+                default:
+                    ContentList(player: player)
+                }
+                Divider()
+                NowPlayingBar(player: player, allStations: stations.stations + lists.allStations)
+            }
+        }
+    }
+
+    private func channels(at path: String) -> [Station] {
+        switch Self.entry(at: path, in: stations.entries) {
+        case .group(_, let entries)?: entries.flatMap(\.stations)
+        case .dynamic(_, let source, _)?: lists.lists[source] ?? []
+        default: []
+        }
+    }
+
+    private func problem(at path: String) -> String? {
+        guard case .dynamic(_, let source, _)? = Self.entry(at: path, in: stations.entries),
+              lists.lists[source]?.isEmpty ?? true else { return nil }
+        return lists.problems[source] ?? "Loading…"
+    }
+
+    /// The group with this path, for example "Bandcamp/Daily".
+    static func entry(at path: String, in entries: [Entry]) -> Entry? {
+        var level = entries
+        var found: Entry?
+        for name in path.components(separatedBy: "/") {
+            found = level.first { entry in
+                switch entry {
+                case .group(let n, _), .dynamic(let n, _, _): n == name
+                case .station: false
+                }
+            }
+            guard case .group(_, let children)? = found else { break }
+            level = children
+        }
+        return found
+    }
+}
+
+/// Now Playing, the stations, and the groups. A station plays at a click; a group shows its channels.
+struct Sidebar: View {
+    let player: Player
+    let stations: StationList
+    @Binding var selection: SidebarItem?
+
+    var body: some View {
+        List(selection: $selection) {
+            Label("Now Playing", systemImage: "waveform").tag(SidebarItem.nowPlaying)
+            let top = stations.entries.flatMap { entry -> [Station] in
+                if case .station(let s) = entry { return [s] } else { return [] }
+            }
+            if !top.isEmpty {
+                Section("Stations") {
+                    ForEach(top) { StationRow(station: $0, player: player) }
+                }
+            }
+            ForEach(Array(stations.entries.enumerated()), id: \.offset) { _, entry in
+                switch entry {
+                case .group(let name, let children):
+                    Section(name) { groupRows(children, path: name) }
+                case .dynamic(let name, _, _):
+                    Label(name, systemImage: "list.bullet").tag(SidebarItem.group(name))
+                case .station:
+                    EmptyView()
+                }
+            }
+        }
+        .listStyle(.sidebar)
+    }
+
+    @ViewBuilder
+    private func groupRows(_ children: [Entry], path: String) -> some View {
+        ForEach(Array(children.enumerated()), id: \.offset) { _, child in
+            switch child {
+            case .station(let station):
+                StationRow(station: station, player: player)
+            case .group(let name, _), .dynamic(let name, _, _):
+                Label(name, systemImage: "list.bullet").tag(SidebarItem.group("\(path)/\(name)"))
+            }
+        }
+    }
+}
+
+struct StationRow: View {
+    let station: Station
+    let player: Player
+
+    var body: some View {
+        Button { player.play(station) } label: {
+            HStack {
+                Text(station.name).lineLimit(1)
+                Spacer()
+                if player.state != .stopped, player.station?.url == station.url {
+                    Image(systemName: "speaker.wave.2.fill").foregroundStyle(.tint)
+                }
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+/// The channels of a group. A click plays one.
+struct ChannelList: View {
+    let title: String
+    let player: Player
+    let channels: [Station]
+    let problem: String?
+
+    var body: some View {
+        List {
+            Section(title) {
+                if let problem { Text(problem).foregroundStyle(.secondary) }
+                ForEach(channels) { StationRow(station: $0, player: player).padding(.vertical, 3) }
+            }
+        }
+    }
+}
+
+/// The content of the current channel (W3): the tracks of a show or the albums
+/// of a Daily article, read-only with heard marks. A click jumps there.
+struct ContentList: View {
+    let player: Player
+
+    var body: some View {
+        if let station = player.station, player.state != .stopped {
+            if player.contents.isEmpty {
+                VStack(spacing: 8) {
+                    Text(station.name).font(.title2)
+                    Text(player.title ?? "Live stream").foregroundStyle(.secondary)
+                    Text("A live stream has no track list.").font(.caption).foregroundStyle(.tertiary)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                ScrollViewReader { proxy in
+                    List {
+                        Section(StatusMenu.head(station: station.name, show: player.showTitle)) {
+                            ForEach(player.contents) { item in contentRow(item).id(item.id) }
+                        }
+                    }
+                    .onChange(of: player.nowPlaying) {
+                        if let current = player.contents.first(where: player.isCurrent) {
+                            withAnimation { proxy.scrollTo(current.id, anchor: .center) }
+                        }
+                    }
+                }
+            }
+        } else {
+            Text("Nothing plays. Choose a station or a group.")
+                .foregroundStyle(.secondary)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+    }
+
+    private func contentRow(_ item: ContentItem) -> some View {
+        let current = player.isCurrent(item)
+        let heard = player.isHeard(item)
+        return Button { player.jump(to: item) } label: {
+            HStack(spacing: 10) {
+                Image(systemName: current ? "speaker.wave.2.fill" : heard ? "checkmark" : "circle")
+                    .foregroundStyle(current ? AnyShapeStyle(.tint) : AnyShapeStyle(.tertiary))
+                    .frame(width: 18)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(item.title).lineLimit(1).fontWeight(current ? .semibold : .regular)
+                    if let artist = item.artist { Text(artist).font(.caption).foregroundStyle(.secondary).lineLimit(1) }
+                }
+                Spacer()
+            }
+            .foregroundStyle(heard && !current ? .secondary : .primary)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .padding(.vertical, 2)
+    }
+}
+
+/// Now playing at the bottom: artwork, titles, position, controls and links.
+struct NowPlayingBar: View {
+    let player: Player
+    let allStations: [Station]
+    @State private var scrub: Double?
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 16) {
+            artwork.frame(width: 96, height: 96).clipShape(RoundedRectangle(cornerRadius: 8))
+            VStack(alignment: .leading, spacing: 4) {
+                Text(player.nowPlaying?.text ?? player.showTitle ?? player.station?.name ?? "Skala")
+                    .font(.headline).lineLimit(1)
+                if let artist = player.nowPlaying?.artist { Text(artist).foregroundStyle(.secondary).lineLimit(1) }
+                if let station = player.station {
+                    Text(StatusMenu.head(station: station.name, show: player.showTitle))
+                        .font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                }
+                if let duration = player.duration { progress(duration) }
+                controls
+                links
+            }
+        }
+        .padding(14)
+        .background(.bar)
+    }
+
+    @ViewBuilder
+    private var artwork: some View {
+        if let url = player.nowPlaying?.artwork {
+            AsyncImage(url: url) { image in image.resizable().scaledToFill() } placeholder: { Color.secondary.opacity(0.15) }
+        } else {
+            Image(nsImage: NSApp.applicationIconImage).resizable()
+        }
+    }
+
+    private func progress(_ duration: TimeInterval) -> some View {
+        HStack(spacing: 8) {
+            Text(StatusMenu.clock(scrub ?? player.position)).monospacedDigit()
+            Slider(value: Binding(get: { scrub ?? player.position }, set: { scrub = $0 }), in: 0...max(duration, 1)) { editing in
+                if !editing, let target = scrub {
+                    player.scrub(to: target)
+                    scrub = nil
+                }
+            }
+            Text(StatusMenu.clock(duration)).monospacedDigit()
+        }
+        .font(.caption)
+    }
+
+    private var controls: some View {
+        HStack(spacing: 18) {
+            Button { player.skip(by: -30) } label: { Image(systemName: "gobackward.30") }
+                .disabled(!player.isOnDemand).help("Back 30 s")
+            Button { player.toggle(in: allStations) } label: { Image(systemName: playSymbol).font(.title2) }
+                .help(player.isActive ? (player.isOnDemand ? "Pause" : "Stop") : "Play")
+            Button { player.skip(by: 30) } label: { Image(systemName: "goforward.30") }
+                .disabled(!player.isOnDemand).help("Forward 30 s")
+            Button { player.skipTrack() } label: { Image(systemName: "forward.end.fill") }
+                .disabled(!player.isOnDemand).help("Skip")
+            Spacer()
+            Button { player.toggleMute() } label: {
+                Image(systemName: player.isMuted ? "speaker.slash.fill" : "speaker.wave.2.fill")
+            }
+            .help(player.isMuted ? "Unmute" : "Mute")
+        }
+        .buttonStyle(.borderless)
+        .padding(.top, 2)
+    }
+
+    private var playSymbol: String {
+        guard player.isActive else { return "play.fill" }
+        return player.isOnDemand ? "pause.fill" : "stop.fill"
+    }
+
+    private var links: some View {
+        HStack(spacing: 14) {
+            if let website = player.website {
+                Button(StatusMenu.pageLabel(website, onDemand: player.isOnDemand)) { NSWorkspace.shared.open(website) }
+            }
+            if let link = player.nowPlaying?.link, player.state != .stopped {
+                Button(StatusMenu.linkLabel(link)) { NSWorkspace.shared.open(link) }
+            }
+            if let title = player.title, player.state != .stopped {
+                Button("Copy Title") {
+                    NSPasteboard.general.clearContents()
+                    NSPasteboard.general.setString(title, forType: .string)
+                }
+            }
+        }
+        .buttonStyle(.link)
+        .font(.caption)
+    }
+}

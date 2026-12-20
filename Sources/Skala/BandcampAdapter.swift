@@ -86,9 +86,14 @@ nonisolated struct BandcampAdapter: Adapter {
                 kind: .track, text: title, artist: track.artistName,
                 artwork: track.artId.flatMap(artwork), link: track.url.flatMap { URL(string: $0) }))
         }.sorted { $0.start < $1.start }
+        let contents = timeline.map { segment in
+            ContentItem(id: "position:\(Int(segment.start))", title: segment.value.text,
+                        artist: segment.value.artist, target: .position(segment.start))
+        }
         return Playable(
             url: stream, mode: .onDemand(duration: show.compiledTrack.duration),
-            id: id(of: show.itemId), title: title(of: show), page: page, timeline: timeline)
+            id: id(of: show.itemId), title: title(of: show), page: page, timeline: timeline,
+            contents: contents)
     }
 
     /// "Rosetta, 4 Dec 2026" from the title and a date like "04 Dec 2026 00:00:00 GMT".

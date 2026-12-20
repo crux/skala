@@ -112,6 +112,16 @@ When you have heard everything, the channel stops and the menu says "all heard".
 
 Bandcamp has no official API. Skala reads the same page data that Bandcamp's web player uses. If Bandcamp changes its pages, the menu shows "Bandcamp: page format changed" or "Bandcamp Daily: page format changed".
 
+## Window
+
+**Show Window…** (⌘0) in the menu opens the Skala window. While it is open, Skala has a Dock icon and is in Cmd-Tab. When you close it, Skala is a menu bar app again.
+
+- The sidebar has **Now Playing**, your stations and your groups. A station plays at a click. A group shows its channels in the middle; a click plays one.
+- **Now Playing** shows what the current channel holds: the tracks of a radio show, or the albums of a Daily article. A tick marks what you have heard. A click jumps there.
+- The bar at the bottom shows the artwork, the titles, the position with a slider for Bandcamp channels, the controls with **Mute**, and the links.
+
+The menu stays the quick control. It has **Mute** too.
+
 ## Media keys
 
 The media keys control what is running. They do not switch stations; that is the job of the menu.

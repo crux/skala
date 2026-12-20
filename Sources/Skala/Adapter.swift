@@ -11,6 +11,10 @@ nonisolated protocol Adapter: Sendable {
     /// because some sources sign their stream URLs for a short time only.
     func resolve(_ station: Station) async throws -> Playable
 
+    /// The stream of one item that the user chose in the window, for example an
+    /// album of a Daily article, even if it is heard already (W3).
+    func resolve(_ station: Station, preferring item: String) async throws -> Playable
+
     /// The website of the channel, for Open Website. It runs next to the
     /// playback, so a slow lookup does not delay the start.
     func website(for station: Station) async -> URL?
@@ -27,6 +31,7 @@ nonisolated protocol Adapter: Sendable {
 }
 
 nonisolated extension Adapter {
+    func resolve(_ station: Station, preferring item: String) async throws -> Playable { try await resolve(station) }
     func website(for station: Station) async -> URL? { station.website }
     func lists(_ source: URL) -> Bool { false }
     func channels(in source: URL, exclude: [String]) async throws -> [Station] { [] }
@@ -49,6 +54,9 @@ nonisolated struct Playable: Sendable {
     var page: URL? = nil
     /// The tracks of an on-demand show by start time, sorted. Empty for a live stream.
     var timeline: [Segment] = []
+    /// What the channel holds around this item, for the window (W3): the tracks
+    /// of a show, or the albums of a Daily article. Empty for a live stream.
+    var contents: [ContentItem] = []
 
     /// The track at a play position. Between two tracks the last one stays (D1: a track wins).
     func segment(at position: TimeInterval) -> Segment? {
@@ -81,6 +89,22 @@ nonisolated struct Playable: Sendable {
 nonisolated struct Segment: Equatable, Sendable {
     let start: TimeInterval
     let value: NowPlaying
+}
+
+/// One line of a channel's content in the window (W3): read-only, with heard
+/// marks. A click jumps to it, within the item or to another item.
+nonisolated struct ContentItem: Equatable, Identifiable, Sendable {
+    enum Target: Equatable, Sendable {
+        /// A play position within the current item, for a track of a show.
+        case position(TimeInterval)
+        /// Another item of the channel, for an album of a Daily article.
+        case item(String)
+    }
+
+    let id: String
+    let title: String
+    let artist: String?
+    let target: Target
 }
 
 /// What the player reports back to the adapter.

@@ -1,3 +1,4 @@
+import AppKit
 import MediaPlayer
 import Observation
 
@@ -9,6 +10,8 @@ final class ControlCenter {
     private let player: Player
     private let stations: StationList
     private let lists: ChannelLists
+    private var artworkCache: [URL: NSImage] = [:]
+    private var loadingArtwork: URL?
 
     init(player: Player, stations: StationList, lists: ChannelLists) {
         self.player = player
@@ -81,6 +84,7 @@ final class ControlCenter {
             info[MPNowPlayingInfoPropertyElapsedPlaybackTime] = player.currentPosition()
             info[MPNowPlayingInfoPropertyPlaybackRate] = player.state == .playing ? 1.0 : 0.0
         }
+        info[MPMediaItemPropertyArtwork] = Self.mediaArtwork(artwork(for: player.nowPlaying?.artwork))
         center.nowPlayingInfo = info
         // Paused, not stopped: the play key then still reaches Skala.
         center.playbackState = switch player.state {
@@ -88,5 +92,33 @@ final class ControlCenter {
         case .retrying: .interrupted
         case .stopped, .paused: .paused
         }
+    }
+
+    // MARK: Artwork
+
+    /// The album art of the current track, loaded once. The Skala icon stands in
+    /// for a live station without artwork, and while an image loads.
+    private func artwork(for url: URL?) -> NSImage {
+        let icon = NSApp.applicationIconImage ?? NSImage()
+        guard let url else { return icon }
+        if let image = artworkCache[url] { return image }
+        if loadingArtwork != url {
+            loadingArtwork = url
+            Task { [weak self] in
+                guard let (data, _) = try? await URLSession.shared.data(from: url), let image = NSImage(data: data),
+                      let self else { return }
+                if self.artworkCache.count > 50 { self.artworkCache.removeAll() }
+                self.artworkCache[url] = image
+                self.update()
+            }
+        }
+        return icon
+    }
+
+    /// The system calls the handler on its own background queue, not on the main
+    /// thread. So the closure must not inherit the main-actor isolation of this
+    /// class: an isolated closure fails its runtime check there and crashes.
+    nonisolated static func mediaArtwork(_ image: NSImage) -> MPMediaItemArtwork {
+        MPMediaItemArtwork(boundsSize: image.size) { @Sendable _ in image }
     }
 }

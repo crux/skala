@@ -34,6 +34,9 @@ final class Player {
     private(set) var playheadJumps = 0
     /// Why the channel stopped by itself, for example "all heard". Cleared at the next play.
     private(set) var notice: String?
+    /// What the current channel holds around this item, for the window (W3).
+    private(set) var contents: [ContentItem] = []
+    private(set) var isMuted = false
 
     /// Playing, or about to play. False when stopped or paused.
     var isActive: Bool { state != .stopped && state != .paused }
@@ -55,6 +58,8 @@ final class Player {
     @ObservationIgnored private var seekToken = 0
     /// The items left in this channel, by end or Skip, newest last. "Previous" takes them back.
     @ObservationIgnored private var history: [String] = []
+    /// The item the user chose in the window, for the next resolve.
+    @ObservationIgnored private var preferredItem: String?
     @ObservationIgnored private var lastSaved: TimeInterval = 0
     @ObservationIgnored private let player = AVPlayer()
     @ObservationIgnored private let metadata = MetadataReceiver()
@@ -76,7 +81,9 @@ final class Player {
         titleTask = Task { [weak self, titles = metadata.titles] in
             for await raw in titles { self?.received(title: raw) }
         }
-        statusObserver = player.observe(\.timeControlStatus) { [weak self] _, _ in
+        // KVO and seek completions may arrive on any thread: @Sendable keeps these
+        // closures off the main actor, and they hop to it themselves.
+        statusObserver = player.observe(\.timeControlStatus) { @Sendable [weak self] _, _ in
             Task { @MainActor in self?.syncState() }
         }
         timeObserver = player.addPeriodicTimeObserver(
@@ -174,6 +181,53 @@ final class Player {
         }
     }
 
+    /// A click in the channel content of the window (W3): a track of the show is a
+    /// seek; an album of a Daily article starts that item, heard or not.
+    func jump(to item: ContentItem) {
+        guard let playable, state != .stopped else { return }
+        switch item.target {
+        case .position(let start):
+            seek(to: start)
+        case .item(let id) where id == playable.id:
+            seek(to: 0)
+        case .item(let id):
+            log.info("jump to \(id, privacy: .public)")
+            savePosition()
+            if let current = playable.id { history.append(current) }
+            preferredItem = id
+            nowPlaying = nil
+            clearShow()
+            start()
+        }
+    }
+
+    /// True for the line of the content that plays now.
+    func isCurrent(_ item: ContentItem) -> Bool {
+        switch item.target {
+        case .position(let start): playable?.segment(at: position)?.start == start
+        case .item(let id): playable?.id == id
+        }
+    }
+
+    /// Heard: a track before the current one in a show, or a finished album.
+    func isHeard(_ item: ContentItem) -> Bool {
+        switch item.target {
+        case .position(let start): start < (playable?.segment(at: position)?.start ?? 0)
+        case .item(let id): PlaybackMemory.isFinished(id)
+        }
+    }
+
+    /// A position chosen on the slider of the window.
+    func scrub(to seconds: TimeInterval) {
+        guard let duration, state != .stopped else { return }
+        seek(to: min(max(0, seconds), max(0, duration - 1)))
+    }
+
+    func toggleMute() {
+        isMuted.toggle()
+        player.isMuted = isMuted
+    }
+
     /// Skip (D9): the next track. Inside a show it jumps to the next track's start;
     /// at the last track the item counts as heard and the next one plays.
     func skipTrack() {
@@ -212,11 +266,17 @@ final class Player {
         generation += 1
         let current = generation
         let adapter = self.adapter
+        let preferred = preferredItem
+        preferredItem = nil
         log.info("play \(station.name, privacy: .public) \(station.url.absoluteString, privacy: .public)")
 
         resolveTask = Task { [weak self] in
             do {
-                let playable = try await adapter.resolve(station)
+                let playable = if let preferred {
+                    try await adapter.resolve(station, preferring: preferred)
+                } else {
+                    try await adapter.resolve(station)
+                }
                 self?.attach(playable, generation: current)
             } catch is CancellationError {
                 return
@@ -237,6 +297,7 @@ final class Player {
         let sameShow = playable.id != nil && playable.id == self.playable?.id
         self.playable = playable
         showTitle = playable.title
+        contents = playable.contents
         if let page = playable.page { website = page }
         if case .onDemand(let length) = playable.mode {
             duration = length
@@ -259,7 +320,7 @@ final class Player {
         item.add(output)
         itemOutput = output
 
-        itemObserver = item.observe(\.status) { [weak self] _, _ in
+        itemObserver = item.observe(\.status) { @Sendable [weak self] _, _ in
             Task { @MainActor in self?.syncItemStatus() }
         }
         let center = NotificationCenter.default
@@ -287,6 +348,7 @@ final class Player {
 
     private func clearShow() {
         playable = nil
+        contents = []
         showTitle = nil
         duration = nil
         position = 0
@@ -383,7 +445,7 @@ final class Player {
         seeking = true
         seekToken += 1
         let token = seekToken
-        player.seek(to: CMTime(seconds: target, preferredTimescale: Self.seekScale)) { [weak self] _ in
+        player.seek(to: CMTime(seconds: target, preferredTimescale: Self.seekScale)) { @Sendable [weak self] _ in
             Task { @MainActor in
                 guard let self, self.seekToken == token else { return }
                 self.seeking = false

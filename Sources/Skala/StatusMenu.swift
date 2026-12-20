@@ -14,6 +14,8 @@ final class StatusMenu: NSObject, NSMenuDelegate {
     private let stations: StationList
     private let lists: ChannelLists
     private let loginItem: LoginItem
+    /// Opens the media window (W2: the menu keeps the quick controls, the window adds the room).
+    var showWindow: (() -> Void)?
     private let statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
     private let menu = NSMenu()
     private var statusLineItems: [NSMenuItem] = []
@@ -81,6 +83,7 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         let listProblems: [URL: String]
         let problem: String?
         let loginEnabled: Bool
+        let muted: Bool
     }
 
     private var structure: Structure {
@@ -88,7 +91,8 @@ final class StatusMenu: NSObject, NSMenuDelegate {
             statusLines: statusLines.count, state: player.state, onDemand: player.isOnDemand,
             hasTitle: player.title != nil, website: player.website, link: player.nowPlaying?.link,
             station: player.station?.url, entries: stations.entries, lists: lists.lists,
-            listProblems: lists.problems, problem: stations.problem, loginEnabled: loginItem.isEnabled)
+            listProblems: lists.problems, problem: stations.problem, loginEnabled: loginItem.isEnabled,
+            muted: player.isMuted)
     }
 
     /// The stations of the file and of the dynamic lists, for "Play" without a current station.
@@ -140,6 +144,10 @@ final class StatusMenu: NSObject, NSMenuDelegate {
             add("Forward 30 s") { [weak self] in self?.player.skip(by: 30) }
             add("Skip") { [weak self] in self?.player.skipTrack() }
         }
+        let mute = add("Mute") { [weak self] in self?.player.toggleMute() }
+        mute.state = player.isMuted ? .on : .off
+        menu.addItem(.separator())
+        add("Show Window…", key: "0") { [weak self] in self?.showWindow?() }
         add("Edit Stations…") { [weak self] in self?.openStationFile() }
         let login = add("Launch at Login") { [weak self] in
             guard let self else { return }

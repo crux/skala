@@ -56,7 +56,7 @@ struct DailyTests {
         let html = article(title: "The Best Jazz on Bandcamp, November 2026", players: players)
         let entry = try #require(try DailyAdapter.entries(in: html).first)
         let page = try #require(URL(string: "https://daily.bandcamp.com/best-jazz/the-best-jazz-on-bandcamp-november-2026"))
-        let playable = try DailyAdapter.playable(entry, article: page, title: DailyAdapter.title(in: html))
+        let playable = try DailyAdapter.playable(entry, of: try DailyAdapter.entries(in: html), article: page, title: DailyAdapter.title(in: html))
         #expect(playable.mode == .onDemand(duration: 286))
         #expect(playable.id == "bandcamp-track:12")
         #expect(playable.title == "November 2026 · Album 1 of 3")

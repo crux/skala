@@ -20,6 +20,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     let loginItem = LoginItem()
     private var controlCenter: ControlCenter?
     private var statusMenu: StatusMenu?
+    private var mainWindow: MainWindowController?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         stations.onReload = { [stations, lists, player] in
@@ -29,6 +30,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         stations.start()
         controlCenter = ControlCenter(player: player, stations: stations, lists: lists)
         statusMenu = StatusMenu(player: player, stations: stations, lists: lists, loginItem: loginItem)
+        let window = MainWindowController(player: player, stations: stations, lists: lists)
+        statusMenu?.showWindow = { window.show() }
+        mainWindow = window
+    }
+
+    /// A click on the Dock icon, while the window is closed but Skala still active, opens it again.
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
+        if !hasVisibleWindows { mainWindow?.show() }
+        return true
     }
 
     /// Stopping saves the position of an on-demand show.
