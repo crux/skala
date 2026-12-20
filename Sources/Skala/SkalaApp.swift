@@ -17,6 +17,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// The store of facts for the augmentation: website, images, channel lists.
     let info: InfoStore
     let history: History
+    /// The likes, read from the history files (L1–L3).
+    let likes: Likes
     let stations = StationList()
     let lists: ChannelLists
     let player: Player
@@ -29,7 +31,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         info = InfoStore()
         lists = ChannelLists(info: info)
         player = Player(info: info)
-        history = History(player: player, info: info, logbook: Logbook(directory: Logbook.defaultDirectory))
+        let logbook = Logbook(directory: Logbook.defaultDirectory)
+        history = History(player: player, info: info, logbook: logbook)
+        likes = Likes(logbook: logbook)
         super.init()
     }
 
@@ -40,8 +44,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         stations.start()
         controlCenter = ControlCenter(player: player, stations: stations, lists: lists, info: info)
-        statusMenu = StatusMenu(player: player, stations: stations, lists: lists, loginItem: loginItem)
-        let window = MainWindowController(player: player, stations: stations, lists: lists, info: info, history: history)
+        statusMenu = StatusMenu(player: player, stations: stations, lists: lists, loginItem: loginItem,
+                                info: info, history: history, likes: likes)
+        let window = MainWindowController(player: player, stations: stations, lists: lists, info: info, history: history, likes: likes)
         statusMenu?.showWindow = { window.show() }
         mainWindow = window
     }

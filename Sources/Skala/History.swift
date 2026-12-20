@@ -149,7 +149,12 @@ nonisolated struct Logbook: Sendable {
     }
 
     func append(_ line: Line) {
-        let file = file(for: line.start)
+        write(line, month: line.start)
+    }
+
+    /// Appends one line of any kind, for example a like, to the file of a month.
+    func write<Value: Encodable>(_ value: Value, month: Date) {
+        let file = file(for: month)
         do {
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
             if !FileManager.default.fileExists(atPath: file.path) {
@@ -158,17 +163,40 @@ nonisolated struct Logbook: Sendable {
             let handle = try FileHandle(forWritingTo: file)
             defer { try? handle.close() }
             try handle.seekToEnd()
-            try handle.write(contentsOf: try Self.encoder.encode(line) + Data("\n".utf8))
+            try handle.write(contentsOf: try Self.encoder.encode(value) + Data("\n".utf8))
         } catch {
             Logger(subsystem: Log.subsystem, category: "history").error("cannot write the history: \(error, privacy: .public)")
         }
     }
 
-    /// The lines of one month, for the tests and for a later view.
+    /// The heard items of one month, for the tests and for a later view.
     func lines(of month: Date) -> [Line] {
         guard let text = try? String(contentsOf: file(for: month), encoding: .utf8) else { return [] }
-        return text.split(separator: "\n").compactMap { try? Self.decoder.decode(Line.self, from: Data($0.utf8)) }
+        return text.split(separator: "\n").compactMap { decode(Data($0.utf8), as: Line.self, type: "heard") }
     }
+
+    /// The lines of the given types from every month, oldest month first. A
+    /// byte search skips the other lines without parsing them, so a history of
+    /// years reads fast; the decoder checks the type again.
+    func lines(ofTypes types: [String]) -> [Data] {
+        let marks = types.map { Data("\"type\":\"\($0)\"".utf8) }
+        let names = (try? FileManager.default.contentsOfDirectory(atPath: directory.path)) ?? []
+        return names.filter { $0.hasSuffix(".jsonl") }.sorted().flatMap { name -> [Data] in
+            guard let data = try? Data(contentsOf: directory.appending(path: name)) else { return [] }
+            return data.split(separator: UInt8(ascii: "\n")).filter { line in
+                marks.contains { line.range(of: $0) != nil }
+            }
+        }
+    }
+
+    /// A line of the given type, or nil.
+    func decode<Value: Decodable>(_ data: Data, as kind: Value.Type, type: String) -> Value? {
+        guard (try? Self.decoder.decode(Typed.self, from: data))?.type == type else { return nil }
+        return try? Self.decoder.decode(kind, from: data)
+    }
+
+    /// Only the type of a line: "heard", "like" or "unlike".
+    private struct Typed: Decodable { let type: String }
 
     private static let encoder: JSONEncoder = {
         let encoder = JSONEncoder()

@@ -10,14 +10,16 @@ final class MainWindowController: NSObject, NSWindowDelegate {
     private let lists: ChannelLists
     private let info: InfoStore
     private let history: History
+    private let likes: Likes
     private var window: NSWindow?
 
-    init(player: Player, stations: StationList, lists: ChannelLists, info: InfoStore, history: History) {
+    init(player: Player, stations: StationList, lists: ChannelLists, info: InfoStore, history: History, likes: Likes) {
         self.player = player
         self.stations = stations
         self.lists = lists
         self.info = info
         self.history = history
+        self.likes = likes
     }
 
     func show() {
@@ -33,7 +35,9 @@ final class MainWindowController: NSObject, NSWindowDelegate {
     }
 
     private func makeWindow() -> NSWindow {
-        let hosting = NSHostingController(rootView: MainView(player: player, stations: stations, lists: lists, info: info, history: history))
+        let root = MainView(player: player, stations: stations, lists: lists, info: info, history: history, likes: likes)
+            .environment(likes)
+        let hosting = NSHostingController(rootView: root)
         hosting.sizingOptions = []
         let window = NSWindow(contentViewController: hosting)
         window.title = "Skala"
@@ -48,9 +52,10 @@ final class MainWindowController: NSObject, NSWindowDelegate {
     }
 }
 
-/// What the sidebar selects: the content of the current channel, or a group by its path.
+/// What the sidebar selects: the content of the current channel, the likes, or a group by its path.
 enum SidebarItem: Hashable {
     case nowPlaying
+    case liked
     case group(String)
 }
 
@@ -60,6 +65,7 @@ struct MainView: View {
     let lists: ChannelLists
     let info: InfoStore
     let history: History
+    let likes: Likes
     @State private var selection: SidebarItem? = .nowPlaying
 
     var body: some View {
@@ -72,6 +78,8 @@ struct MainView: View {
                 case .group(let path):
                     ChannelList(title: path.components(separatedBy: "/").last ?? path, player: player,
                                 channels: channels(at: path), problem: problem(at: path))
+                case .liked:
+                    LikedList(info: info, likes: likes)
                 default:
                     ContentList(player: player, info: info, history: history)
                 }

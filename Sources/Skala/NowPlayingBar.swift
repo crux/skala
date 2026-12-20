@@ -7,6 +7,7 @@ struct NowPlayingBar: View {
     let info: InfoStore
     let history: History
     let allStations: [Station]
+    @Environment(Likes.self) private var likes
     @State private var scrub: Double?
 
     var body: some View {
@@ -41,10 +42,7 @@ struct NowPlayingBar: View {
     }
 
     /// The current item for the track card: since when it plays, from the history.
-    private var playing: Played {
-        let open = player.station.flatMap { history.heard(on: $0.url, limit: 1).first }.flatMap { $0.end == nil ? $0 : nil }
-        return Played(station: player.station?.name ?? "", start: open?.start, now: true)
-    }
+    private var playing: Played { .current(player: player, history: history) }
 
     private func progress(_ duration: TimeInterval) -> some View {
         HStack(spacing: 8) {
@@ -73,6 +71,13 @@ struct NowPlayingBar: View {
                 Button { player.skipTrack() } label: { Image(systemName: "forward.end.fill") }.help("Skip")
             }
             Spacer()
+            if player.state != .stopped, let value = player.sourceValue {
+                let liked = likes.isLiked(value, played: playing, info: info)
+                Button { likes.toggle(value, played: playing, info: info) } label: {
+                    Image(systemName: liked ? "heart.fill" : "heart").foregroundStyle(liked ? AnyShapeStyle(.tint) : AnyShapeStyle(.primary))
+                }
+                .help(liked ? "Take the like back" : "Like (⌘L in the menu)")
+            }
             Button { player.toggleMute() } label: {
                 Image(systemName: player.isMuted ? "speaker.slash.fill" : "speaker.wave.2.fill")
             }

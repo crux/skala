@@ -17,7 +17,7 @@ It stays a radio, not a music library: no queue, no downloads, no account. What 
 - Has a window with your stations, the tracks of the current channel or what the station played recently, and a card for each track.
 - Uses the media keys and Control Center, with the cover.
 - Reconnects when a stream drops and after the Mac wakes.
-- Keeps a private listening history in plain text files.
+- Keeps a private listening history in plain text files, with your likes in it.
 
 ## Install
 
@@ -166,7 +166,16 @@ Bandcamp has no official API. Skala reads the same page data that Bandcamp's web
 - The bar at the bottom shows the cover, the titles, the position with a slider for Bandcamp channels, the controls with **Mute**, and the links.
 - A click on a cover opens the **track card**: the cover large, title and artist, album and year, where and when it played, and where the cover comes from. Its links open the track's own page (on Bandcamp, or in Apple Music for an iTunes match), search for it on Bandcamp, or copy it. **Not this track** tells Skala that a catalogue's cover belongs to another recording. Skala then shows none for this track. A double click on a cover opens the track's page straight away.
 
-The menu stays the quick control: now playing, **Copy Title**, **Open Website**, the stations, **Mute**, and **Launch at Login**.
+The menu stays the quick control: now playing, **Copy Title**, **Like**, **Open Website**, the stations, **Mute**, and **Launch at Login**.
+
+## Likes
+
+Like what plays with the heart in the bar, with **Like** in the track card, or with **Like** (⌘L) in the menu. The same button takes the like back.
+
+- A like keeps a snapshot: artist, title, album, year, cover, link, the station, and when it played. So you can also like a track from a station's list of recent tracks, and the like stays complete when the station or the catalogue forgets the track.
+- A like counts for the song, not for the station: the same artist and title show as liked on every station. A near match counts too, with the same score as for covers, so a station's typo does not hide a like. A line like ByteFM's `Artist - Title` is read as artist and title for this, also without a catalogue.
+- **Liked** in the sidebar of the window lists your likes, newest first. A click on a cover opens the track card with its links. The heart at the end of a row takes the like back.
+- Likes and unlikes are lines in your history files (see Files).
 
 ## Media keys
 
@@ -194,7 +203,7 @@ Such tracks then have no cover, also those that Skala looked up before, and a ti
 ## Files
 
 - `~/.config/skala/stations.json`: your stations and groups. This is yours; keep it in a backup.
-- `~/.config/skala/history/`: your listening history, one file per month (`2026-12.jsonl`). Each line is one item that played for at least 30 seconds: start, end, channel, artist, title, album, year, cover and link; for a Bandcamp show also the show page and the position. Skala only appends to these files. They are plain text: read them with any editor, `jq` or a spreadsheet.
+- `~/.config/skala/history/`: your listening history, one file per month (`2026-12.jsonl`). Each line is one item that played for at least 30 seconds: start, end, channel, artist, title, album, year, cover and link; for a Bandcamp show also the show page and the position. Your likes are lines in the same files. Skala only appends to these files. They are plain text: read them with any editor, `jq` or a spreadsheet.
 - `~/.cache/skala`: what Skala has found out about your stations and tracks, for example websites and covers. You can delete it at any time; Skala finds it again. Skala marks the folder as excluded from Time Machine backups.
 
 ## Development

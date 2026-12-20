@@ -14,6 +14,9 @@ final class StatusMenu: NSObject, NSMenuDelegate {
     private let stations: StationList
     private let lists: ChannelLists
     private let loginItem: LoginItem
+    private let info: InfoStore
+    private let history: History
+    private let likes: Likes
     /// Opens the media window (W2: the menu keeps the quick controls, the window adds the room).
     var showWindow: (() -> Void)?
     private let statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
@@ -22,11 +25,15 @@ final class StatusMenu: NSObject, NSMenuDelegate {
     private var builtStructure: Structure?
     private var refreshTimer: Timer?
 
-    init(player: Player, stations: StationList, lists: ChannelLists, loginItem: LoginItem) {
+    init(player: Player, stations: StationList, lists: ChannelLists, loginItem: LoginItem,
+         info: InfoStore, history: History, likes: Likes) {
         self.player = player
         self.stations = stations
         self.lists = lists
         self.loginItem = loginItem
+        self.info = info
+        self.history = history
+        self.likes = likes
         super.init()
         menu.delegate = self
         menu.autoenablesItems = false
@@ -83,6 +90,7 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         let listProblems: [URL: String]
         let problem: String?
         let loginEnabled: Bool
+        let liked: Bool
         let muted: Bool
     }
 
@@ -92,7 +100,7 @@ final class StatusMenu: NSObject, NSMenuDelegate {
             hasTitle: player.title != nil, website: player.website, link: player.nowPlaying?.link,
             station: player.station?.url, entries: stations.entries, lists: lists.lists,
             listProblems: lists.problems, problem: stations.problem, loginEnabled: loginItem.isEnabled,
-            muted: player.isMuted)
+            liked: currentIsLiked, muted: player.isMuted)
     }
 
     /// The stations of the file and of the dynamic lists, for "Play" without a current station.
@@ -117,6 +125,9 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         let running = player.state != .stopped
         if let title = player.title, running {
             add("Copy Title", key: "c") { [weak self] in self?.copy(title) }
+        }
+        if running, player.sourceValue != nil {
+            add(currentIsLiked ? "Unlike" : "Like", key: "l") { [weak self] in self?.toggleLike() }
         }
         if let website = player.website {
             add(Self.pageLabel(website, onDemand: player.isOnDemand), key: "o") { NSWorkspace.shared.open(website) }
@@ -242,6 +253,15 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         } else {
             workspace.open(stations.fileURL)
         }
+    }
+
+    /// Whether what plays now is liked (L1).
+    private var currentIsLiked: Bool {
+        likes.isLiked(player.sourceValue, played: .current(player: player, history: history), info: info)
+    }
+
+    private func toggleLike() {
+        likes.toggle(player.sourceValue, played: .current(player: player, history: history), info: info)
     }
 
     private func copy(_ text: String) {

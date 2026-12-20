@@ -11,6 +11,7 @@ struct Sidebar: View {
     var body: some View {
         List(selection: $selection) {
             Label("Now Playing", systemImage: "waveform").tag(SidebarItem.nowPlaying)
+            Label("Liked", systemImage: "heart").tag(SidebarItem.liked)
             let top = stations.entries.flatMap { entry -> [Station] in
                 if case .station(let s) = entry { return [s] } else { return [] }
             }

@@ -1,16 +1,29 @@
 import AppKit
 import SwiftUI
 
-/// Where and when an item played, for the track card.
+/// Where and when an item played, for the track card and for a like.
 struct Played: Equatable {
     let station: String
     let start: Date?
     var end: Date? = nil
     /// True while it plays.
     var now = false
+    /// The channel, its history item, and for an on-demand item the page and position.
+    var stream: URL? = nil
+    var heard: UUID? = nil
+    var page: URL? = nil
+    var position: TimeInterval? = nil
+
+    /// What plays now, with the open item of the history.
+    static func current(player: Player, history: History) -> Played {
+        let open = player.station.flatMap { history.heard(on: $0.url, limit: 1).first }.flatMap { $0.end == nil ? $0 : nil }
+        return Played(station: player.station?.name ?? "", start: open?.start, now: true, stream: player.station?.url,
+                      heard: open?.id, page: player.page, position: open?.position)
+    }
 
     var line: String {
-        let time = start?.formatted(date: .omitted, time: .shortened)
+        let today = start.map { Calendar.current.isDateInToday($0) } ?? true
+        let time = start?.formatted(date: today ? .omitted : .abbreviated, time: .shortened)
         if now { return time.map { "Playing on \(station) since \($0)" } ?? "Playing on \(station)" }
         guard let time else { return "On \(station)" }
         if let start, let end {
@@ -27,6 +40,9 @@ struct TrackCardOnClick: ViewModifier {
     let info: InfoStore
     let value: NowPlaying?
     let played: Played
+    /// For a row of the Liked list: the snapshot, with album and source.
+    var like: Like? = nil
+    @Environment(Likes.self) private var likes
     @State private var shown = false
 
     func body(content: Content) -> some View {
@@ -38,7 +54,7 @@ struct TrackCardOnClick: ViewModifier {
                 }
                 .onTapGesture { shown = true }
                 .popover(isPresented: $shown, arrowEdge: .trailing) {
-                    TrackCard(info: info, value: value, played: played) { shown = false }
+                    TrackCard(info: info, likes: likes, value: value, played: played, like: like) { shown = false }
                 }
         } else {
             content
@@ -51,9 +67,11 @@ struct TrackCardOnClick: ViewModifier {
 /// links. The listener can reject a catalogue's match here.
 struct TrackCard: View {
     let info: InfoStore
+    let likes: Likes
     /// As the source gave it; the card shows it as a catalogue confirmed it.
     let value: NowPlaying
     let played: Played
+    var like: Like? = nil
     let close: () -> Void
 
     var body: some View {
@@ -72,13 +90,13 @@ struct TrackCard: View {
             .padding(.bottom, 4)
             Text(shown.text).font(.headline).lineLimit(2)
             if let artist = shown.artist { Text(artist).foregroundStyle(.secondary).lineLimit(1) }
-            if let album = recording?.album {
-                Text(([album] + [recording?.year.map(String.init)].compactMap { $0 }).joined(separator: " · "))
+            if let album = recording?.album ?? like?.album {
+                Text(([album] + [(recording?.year ?? like?.year).map(String.init)].compactMap { $0 }).joined(separator: " · "))
                     .font(.callout).foregroundStyle(.secondary).lineLimit(2)
             }
             Text(played.line).font(.caption).foregroundStyle(.secondary).padding(.top, 4)
-            if let recording {
-                Text(Self.source(recording)).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            if let source = recording.map(Self.source) ?? like?.catalogue.map({ "Cover from \($0)" }) {
+                Text(source).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
             HStack(spacing: 14) {
                 if let page = Self.page(of: value, info: info) {
@@ -91,12 +109,18 @@ struct TrackCard: View {
             .buttonStyle(.link)
             .padding(.top, 6)
             HStack(spacing: 14) {
+                let liked = likes.isLiked(value, played: played, info: info)
+                Button {
+                    likes.toggle(value, played: played, info: info)
+                } label: {
+                    Label(liked ? "Liked" : "Like", systemImage: liked ? "heart.fill" : "heart")
+                }
+                .help(liked ? "Take the like back" : "Keep this track in Liked")
                 Button("Copy") {
                     NSPasteboard.general.clearContents()
                     NSPasteboard.general.setString(shown.line, forType: .string)
                     close()
                 }
-                .buttonStyle(.link)
                 Spacer()
                 if recording != nil {
                     Button("Not this track") {
@@ -108,6 +132,7 @@ struct TrackCard: View {
                     .help("The cover belongs to another recording. Skala forgets it and shows none.")
                 }
             }
+            .buttonStyle(.link)
         }
         .font(.callout)
         .padding(14)
@@ -121,15 +146,18 @@ struct TrackCard: View {
 
     /// The item's own page: a Bandcamp track, else the catalogue's page.
     static func page(of value: NowPlaying, info: InfoStore) -> (label: String, url: URL)? {
-        if let link = value.link {
-            return (link.host()?.contains("bandcamp") == true ? "Open on Bandcamp" : "Open Page", link)
-        }
-        guard let recording = info.recording(of: value), let link = recording.link else { return nil }
-        let label = switch recording.catalogue {
-        case "iTunes": "Open in Apple Music"
-        default: "Open on \(recording.catalogue)"
-        }
-        return (label, link)
+        guard let link = value.link ?? info.recording(of: value)?.link else { return nil }
+        return (label(for: link), link)
+    }
+
+    /// "Open in Apple Music" and so on, by the host of the link.
+    static func label(for link: URL) -> String {
+        let host = link.host()?.lowercased() ?? ""
+        if host.hasSuffix("bandcamp.com") { return "Open on Bandcamp" }
+        if host.hasSuffix("music.apple.com") { return "Open in Apple Music" }
+        if host.hasSuffix("deezer.com") { return "Open on Deezer" }
+        if host.hasSuffix("musicbrainz.org") { return "Open on MusicBrainz" }
+        return "Open Page"
     }
 
     /// A Bandcamp search for the track, also for a title line that no catalogue knows.

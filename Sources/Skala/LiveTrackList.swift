@@ -12,6 +12,7 @@ struct LiveTrackList: View {
     let history: History
     let station: Station
     @State private var owner = UUID()
+    @Environment(Likes.self) private var likes
 
     private var key: Key { .recentTracks(station.url) }
 
@@ -24,7 +25,7 @@ struct LiveTrackList: View {
                             ForEach(Array(tracks.enumerated()), id: \.offset) { index, track in
                                 let current = index == 0 && track.line == player.nowPlaying?.line
                                 row(track, start: track.start, current: current,
-                                    played: Played(station: station.name, start: track.start, now: current))
+                                    played: Played(station: station.name, start: track.start, now: current, stream: station.url))
                             }
                         }
                     }
@@ -38,7 +39,8 @@ struct LiveTrackList: View {
                         Section("\(station.name) – heard since \(first.start.formatted(date: .omitted, time: .shortened))") {
                             ForEach(heard) { entry in
                                 row(entry.value, start: entry.start, current: entry.end == nil,
-                                    played: Played(station: entry.station, start: entry.start, end: entry.end, now: entry.end == nil))
+                                    played: Played(station: entry.station, start: entry.start, end: entry.end, now: entry.end == nil,
+                                                   stream: entry.stream, heard: entry.id, page: entry.page, position: entry.position))
                             }
                         }
                     }
@@ -81,6 +83,9 @@ struct LiveTrackList: View {
                 if let artist = shown.artist { Text(artist).font(.caption).foregroundStyle(.secondary).lineLimit(1) }
             }
             Spacer()
+            if likes.isLiked(value, played: played, info: info) {
+                Image(systemName: "heart.fill").font(.caption).foregroundStyle(.tint).help("Liked")
+            }
             if current { Image(systemName: "speaker.wave.2.fill").foregroundStyle(.tint) }
             if let start {
                 Text(start.formatted(date: .omitted, time: .shortened)).font(.caption).foregroundStyle(.secondary).monospacedDigit()
