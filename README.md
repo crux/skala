@@ -1,31 +1,38 @@
 # skala
 
-A minimal web radio for the macOS menu bar.
+A small radio for the macOS menu bar.
 
-Skala plays internet radio streams from a station list that you edit by hand.
-It shows the stream title in the menu and in Control Center.
-The media keys control it.
-It reconnects when a stream drops and after the Mac wakes from sleep.
-Skala does nothing more, on purpose.
+I wanted a radio that does one thing well: play the stations I like, and tell me what is actually on. Most streams send a single line of text - sometimes the song, often a slogan. Skala works harder for that line. It reads ARD's own programme data, looks up covers in music catalogues, and turns a plain "Artist - Title" into a real track when a catalogue knows it. It also plays Bandcamp Radio shows and Bandcamp Daily articles as if they were stations.
 
-## Requirements
+It stays a radio, not a music library: no queue, no downloads, no account. What you heard goes into plain text files on your Mac, and nowhere else.
 
-- macOS 27 or later (Apple silicon).
+![The Skala window: ByteFM plays, the list shows what Skala heard on it, with covers from music catalogues](docs/window.png)
+
+## What it does
+
+- Plays any internet radio stream (MP3 or AAC, Icecast or Shoutcast) from a station list that you edit as JSON.
+- Shows artist, title and cover for radioeins, Inforadio, Deutschlandfunk and Deutschlandfunk Nova, from ARD's programme service.
+- Finds covers for tracks that have none, in iTunes Search, Deezer and MusicBrainz. You can turn this off.
+- Plays Bandcamp Radio series and Bandcamp Daily articles as channels, with their track lists, and remembers where you stopped.
+- Has a window with your stations, the tracks of the current channel or what the station played recently, and a card for each track.
+- Uses the media keys and Control Center, with the cover.
+- Reconnects when a stream drops and after the Mac wakes.
+- Keeps a private listening history in plain text files.
+
+## Install
+
+There is no download yet. Build it from source:
+
+- macOS 27 or later, Apple silicon.
 - The Swift toolchain (Swift 6.2 or later) from Xcode or the Command Line Tools. You never need to open the Xcode window.
 
-## Build and run
+```sh
+git clone https://github.com/crux/skala.git
+cd skala
+make install    # builds Skala.app and copies it to ~/Applications
+```
 
-    make            # list the targets
-    make run        # build, then run in the foreground with the log
-    make test       # run the unit tests
-    make install    # copy Skala.app to ~/Applications
-
-## App icon
-
-The icon is a layered Icon Composer document in `packaging/macos/AppIcon.icon`: an `icon.json` and SVG layers.
-Edit these files as text.
-`make icon-preview` renders the icon in light and dark appearance with Apple's renderer and opens the images.
-`make build` compiles the icon into the app.
+Then start Skala from `~/Applications`. It appears in the menu bar. **Launch at Login** in the menu starts it with your Mac.
 
 ## Stations
 
@@ -53,27 +60,9 @@ Skala reloads the file when you save it.
 
 The order in the file is the order in the menu.
 
-## Track information
+### Groups
 
-Most streams send only a line of text, the ICY title: often the show, a slogan or a headline. For four ARD stations Skala reads ARD's own programme service instead: radioeins, Inforadio, Deutschlandfunk and Deutschlandfunk Nova. The menu, Control Center and the window then show the artist, the title and the cover of the track. In the window, **Now Playing** lists the tracks of the last hour.
-
-Skala asks the service again when a track ends. Between songs it keeps the show on screen, so a weather or traffic clip does not replace it. One minute after a song ends, while the host talks, the show replaces the song. The service is not documented; if it changes, Skala falls back to the ICY title.
-
-When a source knows a track but has no cover for it (DLF Nova, for example, has a placeholder picture for almost every song), Skala looks the track up by artist and title in music catalogues: first Apple's iTunes Search, then Deezer, then MusicBrainz with the Cover Art Archive. All three are free and need no account. A cover counts only when the artist and the title are close enough. Skala gives each candidate a score from 0 to 1: the share of letters that are the same (two swapped letters count as one change), for the artist and for the title, after case, accents, punctuation and tags like "(Radio Edit)" are left out. Different numbers give 0, so "Part 1" never matches "Part 2". A score of at least 0.81 counts. So a missing word or a typo still matches: ByteFM's "Sing About Me, I'm Dying Thirst" finds Kendrick Lamar's "…Dying of Thirst" at 0.91, and "Chico Buraque" finds Chico Buarque at 0.92. A cover from such a near match has a small ≈ in its corner, and its tooltip names the catalogue, the title it knows and the score. A plain title line such as ByteFM's `Serge Chaloff - Thanks For The Memory` becomes artist, title and cover in the same way, but only when a catalogue knows the recording. A show name with a dash stays as the station sent it. Skala keeps what it found, and that no catalogue knows a track, in `~/.cache/skala` for 30 days. When a catalogue was busy, an unknown track is asked again after a day.
-
-To make the match stricter or looser (from 0.5 to 1; the default is 0.81; 1 accepts only exact matches):
-
-```sh
-defaults write com.crux.skala matchThreshold -float 0.9
-```
-
-The change counts at once, because Skala keeps the best candidate with its score.
-
-A station without such a service, such as ByteFM, gets its own list in the window: **Now Playing** shows what Skala heard on it since you tuned in, newest first, with covers where a catalogue confirmed the track. Skala keeps this list in memory for each station, so it is still there when you switch back. The list in the window starts empty at each launch; the history files keep everything (see Files).
-
-## Groups
-
-A group shows as a submenu. A static group holds stations and other groups:
+A group shows as a submenu, and in the sidebar of the window. A static group holds stations and other groups:
 
 ```json
 { "group": "ARD", "stations": [
@@ -95,6 +84,44 @@ A dynamic group gets its channels from a `source`. Skala reads the source at lau
 - `https://daily.bandcamp.com` lists the newest Bandcamp Daily articles from its RSS feed. Each article is a channel. `exclude` takes sections, for example `album-of-the-day`.
 
 A group that holds the playing channel shows a dash in the menu.
+
+## What is playing
+
+### ARD stations
+
+For radioeins, Inforadio, Deutschlandfunk and Deutschlandfunk Nova, Skala reads ARD's own programme service instead of the stream title. The menu, Control Center and the window show the artist, the title and the cover of the track. In the window, **Now Playing** lists the tracks of the last hour.
+
+Skala asks the service again when a track ends. Between songs it keeps the show on screen, so a weather or traffic clip does not replace it. One minute after a song ends, while the host talks, the show replaces the song. The service is not documented. If it changes, Skala falls back to the stream title.
+
+### Covers from music catalogues
+
+Some sources know a track but have no cover for it. Deutschlandfunk Nova, for example, has a placeholder picture for almost every song. Then Skala looks the track up by artist and title: first in Apple's iTunes Search, then in Deezer, then in MusicBrainz with the Cover Art Archive. All three are free and need no account.
+
+A plain title line such as ByteFM's `Serge Chaloff - Thanks For The Memory` becomes artist, title and cover in the same way, but only when a catalogue knows the recording. A show name with a dash stays as the station sent it.
+
+Skala keeps what it found, and that no catalogue knows a track, in `~/.cache/skala` for 30 days. When a catalogue was busy, Skala asks again after a day.
+
+### How a match is decided
+
+Skala gives each candidate of a catalogue a score from 0 to 1:
+
+- Case, accents, punctuation and tags like "(Radio Edit)" do not count.
+- The score is the share of letters that are the same, for the artist and for the title. The lower of the two counts. Two swapped letters count as one change.
+- Different numbers give 0, so "Part 1" never matches "Part 2".
+
+A score of at least 0.81 counts. So a missing word or a typo still matches: "Sing About Me, I'm Dying Thirst" finds Kendrick Lamar's "…Dying of Thirst" at 0.91, and "Chico Buraque" finds Chico Buarque at 0.92. A cover from such a near match has a small ≈ in its corner. Its tooltip names the catalogue, the title that the catalogue knows, and the score.
+
+To make the match stricter or looser (from 0.5 to 1; 1 accepts only exact matches):
+
+```sh
+defaults write com.crux.skala matchThreshold -float 0.9
+```
+
+The change counts at once, because Skala keeps the best candidate with its score.
+
+### Stations without track data
+
+A station without a programme service, such as ByteFM, gets its own list in the window. **Now Playing** shows what Skala heard on it since you tuned in, newest first, with covers where a catalogue confirmed the track. The list starts empty at each launch. The history files keep everything (see Files).
 
 ## Bandcamp Radio
 
@@ -135,11 +162,11 @@ Bandcamp has no official API. Skala reads the same page data that Bandcamp's web
 **Show Window…** (⌘1) in the menu opens the Skala window. While it is open, Skala has a Dock icon and is in Cmd-Tab. When you close it, Skala is a menu bar app again.
 
 - The sidebar has **Now Playing**, your stations and your groups. A station plays at a click. A group shows its channels in the middle; a click plays one.
-- **Now Playing** shows what the current channel holds: the tracks of a radio show, or the albums of a Daily article. A tick marks what you have heard. A click jumps there.
-- The bar at the bottom shows the artwork, the titles, the position with a slider for Bandcamp channels, the controls with **Mute**, and the links.
-- A click on a cover opens the **track card**: the cover large, title and artist, album and year, where and when it played, and where the cover comes from. Its links open the track's own page (on Bandcamp, or in Apple Music for an iTunes match), search for it on Bandcamp, or copy it. **Not this track** tells Skala that a catalogue's cover belongs to another recording; Skala then shows none for this track. A double click on a cover opens the track's page straight away.
+- **Now Playing** shows what the current channel holds: the tracks of a radio show, the albums of a Daily article, or what a live station played recently. A tick marks what you have heard. A click jumps there.
+- The bar at the bottom shows the cover, the titles, the position with a slider for Bandcamp channels, the controls with **Mute**, and the links.
+- A click on a cover opens the **track card**: the cover large, title and artist, album and year, where and when it played, and where the cover comes from. Its links open the track's own page (on Bandcamp, or in Apple Music for an iTunes match), search for it on Bandcamp, or copy it. **Not this track** tells Skala that a catalogue's cover belongs to another recording. Skala then shows none for this track. A double click on a cover opens the track's page straight away.
 
-The menu stays the quick control. It has **Mute** too.
+The menu stays the quick control: now playing, **Copy Title**, **Open Website**, the stations, **Mute**, and **Launch at Login**.
 
 ## Media keys
 
@@ -151,12 +178,6 @@ The media keys control what is running. They do not switch stations; that is the
 - A live stream has no tracks, so next and previous do nothing there.
 
 Skala takes the media keys only after you play a station for the first time.
-
-## Files
-
-- `~/.config/skala/stations.json`: your stations and groups. This is yours; keep it in a backup.
-- `~/.config/skala/history/`: your listening history, one file per month (`2026-12.jsonl`). Each line is one item that played for at least 30 seconds: start, end, channel, artist, title, album, year, cover and link; for a Bandcamp show also the show page and the position. Skala only appends to these files. They are plain text: read them with any editor, `jq` or a spreadsheet.
-- `~/.cache/skala`: what Skala has found out about your stations and tracks, for example websites and covers. You can delete it at any time; Skala finds it again. Skala marks the folder as excluded from Time Machine backups.
 
 ## Privacy
 
@@ -170,6 +191,29 @@ defaults write com.crux.skala lookUpCovers -bool false
 
 Such tracks then have no cover, also those that Skala looked up before, and a title line like ByteFM's stays as the station sent it. Covers from the stations themselves (ARD, Bandcamp) stay. `defaults delete com.crux.skala lookUpCovers` turns the lookups on again.
 
-## Log
+## Files
 
-    /usr/bin/log stream --predicate 'subsystem == "com.crux.skala"'
+- `~/.config/skala/stations.json`: your stations and groups. This is yours; keep it in a backup.
+- `~/.config/skala/history/`: your listening history, one file per month (`2026-12.jsonl`). Each line is one item that played for at least 30 seconds: start, end, channel, artist, title, album, year, cover and link; for a Bandcamp show also the show page and the position. Skala only appends to these files. They are plain text: read them with any editor, `jq` or a spreadsheet.
+- `~/.cache/skala`: what Skala has found out about your stations and tracks, for example websites and covers. You can delete it at any time; Skala finds it again. Skala marks the folder as excluded from Time Machine backups.
+
+## Development
+
+```sh
+make            # list the targets
+make run        # build, then run in the foreground with the log
+make test       # run the unit tests
+make install    # copy Skala.app to ~/Applications
+```
+
+The log:
+
+```sh
+/usr/bin/log stream --predicate 'subsystem == "com.crux.skala"'
+```
+
+The icon is a layered Icon Composer document in `packaging/macos/AppIcon.icon`: an `icon.json` and SVG layers. Edit these files as text. `make icon-preview` renders the icon in light and dark appearance with Apple's renderer and opens the images. `make build` compiles the icon into the app.
+
+## License
+
+MIT, see [LICENSE](LICENSE).
