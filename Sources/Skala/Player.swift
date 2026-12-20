@@ -50,20 +50,16 @@ final class Player {
     /// One line for the menu and for Copy Title.
     var title: String? { nowPlaying?.line }
 
-    /// What the screens show. For a live station a provider's fact wins when
+    /// What the sources say. For a live station a provider's fact wins when
     /// there is one (the ARD programme service): artist, title and cover instead
-    /// of a raw ICY line. Otherwise the stream's own value.
-    var nowPlaying: NowPlaying? {
+    /// of a raw ICY line. Otherwise the stream's own value. History records this.
+    var sourceValue: NowPlaying? {
         if !isOnDemand, state != .stopped, let station, let live = info.nowPlaying(station.url) { return live }
-        return confirmed(streamValue)
+        return streamValue
     }
 
-    /// A title line read as "Artist - Title" becomes a track with cover when a
-    /// catalogue knows the recording; else it stays as the station sent it (A6).
-    private func confirmed(_ value: NowPlaying?) -> NowPlaying? {
-        guard let value, let guess = value.guess, let recording = info.recording(of: value) else { return value }
-        return NowPlaying(kind: .track, text: guess.title, artist: guess.artist, artwork: recording.artwork, start: value.start)
-    }
+    /// What the screens show: the source value, with a guess that a catalogue confirmed (A6).
+    var nowPlaying: NowPlaying? { info.confirmed(sourceValue) }
 
     @ObservationIgnored private var adapter: any Adapter = ICYAdapter()
     @ObservationIgnored private var playable: Playable?

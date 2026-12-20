@@ -16,6 +16,7 @@ struct SkalaApp: App {
 final class AppDelegate: NSObject, NSApplicationDelegate {
     /// The store of facts for the augmentation: website, images, channel lists.
     let info: InfoStore
+    let history: History
     let stations = StationList()
     let lists: ChannelLists
     let player: Player
@@ -28,6 +29,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         info = InfoStore()
         lists = ChannelLists(info: info)
         player = Player(info: info)
+        history = History(player: player, info: info, logbook: Logbook(directory: Logbook.defaultDirectory))
         super.init()
     }
 
@@ -39,7 +41,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         stations.start()
         controlCenter = ControlCenter(player: player, stations: stations, lists: lists, info: info)
         statusMenu = StatusMenu(player: player, stations: stations, lists: lists, loginItem: loginItem)
-        let window = MainWindowController(player: player, stations: stations, lists: lists, info: info)
+        let window = MainWindowController(player: player, stations: stations, lists: lists, info: info, history: history)
         statusMenu?.showWindow = { window.show() }
         mainWindow = window
     }
@@ -50,8 +52,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         return true
     }
 
-    /// Stopping saves the position of an on-demand show.
+    /// Stopping saves the position of an on-demand show; the last item goes to the history.
     func applicationWillTerminate(_ notification: Notification) {
         player.stop()
+        history.flush()
     }
 }

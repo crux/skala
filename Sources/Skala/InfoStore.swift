@@ -41,7 +41,8 @@ final class InfoStore {
     /// Asks for a fact. Nothing happens when a fresh one exists. An owner lets
     /// a display withdraw the need, for example when its row scrolls out of view.
     func need(_ key: Key, priority: Priority = .visible, owner: UUID? = nil) {
-        guard !isFresh(key) else { return }
+        // A need that no provider takes is no error: cover lookups can be off.
+        guard !isFresh(key), queue.canProvide(key) else { return }
         queue.submit(key, priority: priority, owner: owner)
     }
 
@@ -75,10 +76,21 @@ final class InfoStore {
         return value
     }
 
-    /// The recording a catalogue found for a track without a cover of its own.
+    /// The recording a catalogue found for a track without a cover of its own,
+    /// when its score reaches the threshold of now (Preferences.matchThreshold).
+    /// In cover-free mode none: also a cached cover would load from a catalogue's server.
     func recording(of value: NowPlaying?) -> Recording? {
-        guard let key = Key.recording(of: value), case .recording(let recording)? = facts[key] else { return nil }
+        guard Preferences.lookUpCovers, let key = Key.recording(of: value),
+              case .recording(let recording?, _)? = facts[key],
+              recording.match >= Preferences.matchThreshold else { return nil }
         return recording
+    }
+
+    /// A title line read as "Artist - Title" becomes a track with cover when a
+    /// catalogue knows the recording; else it stays as the station sent it (A6).
+    func confirmed(_ value: NowPlaying?) -> NowPlaying? {
+        guard let value, let guess = value.guess, let recording = recording(of: value) else { return value }
+        return NowPlaying(kind: .track, text: guess.title, artist: guess.artist, artwork: recording.artwork, start: value.start)
     }
 
     /// The cover of a value: its own, else the one a catalogue found.
@@ -145,8 +157,10 @@ final class InfoStore {
         case .channels(let list): log.info("\(list.count) channels for \(String(describing: key), privacy: .public)")
         case .nowPlaying(let value, let until): log.info("now \(value.line, privacy: .public) until \(until, privacy: .public)")
         case .tracks(let tracks): log.info("\(tracks.count) recent tracks for \(String(describing: key), privacy: .public)")
-        case .recording(let found):
-            let text = found.map { "\($0.catalogue): \($0.artist) – \($0.title) on \($0.album ?? "?")" } ?? "no catalogue knows it"
+        case .recording(let found, let until):
+            let text = found.map {
+                "\($0.catalogue): \($0.artist) – \($0.title) on \($0.album ?? "?"), match \(String(format: "%.2f", $0.match))"
+            } ?? (until == nil ? "no catalogue knows it" : "no match, a catalogue was busy; again after a day")
             log.info("\(text, privacy: .public) for \(String(describing: key), privacy: .public)")
         }
         facts[key] = fact
@@ -172,9 +186,10 @@ final class InfoStore {
         for entry in disk.load() where entry.key.persists {
             facts[entry.key] = switch entry.fact {
             case .website(let url): .website(url)
-            case .recording(let recording): .recording(recording)
+            case .recording(let recording): .recording(recording, until: entry.expiry)
             }
             fetchedAt[entry.key] = entry.fetchedAt
+            expiry[entry.key] = entry.expiry
         }
     }
 
@@ -184,10 +199,10 @@ final class InfoStore {
             guard key.persists, let at = fetchedAt[key] else { return nil }
             let stable: DiskCache.Stable? = switch fact {
             case .website(let url): .website(url)
-            case .recording(let recording): .recording(recording)
+            case .recording(let recording, _): .recording(recording)
             default: nil
             }
-            return stable.map { DiskCache.Entry(key: key, fact: $0, fetchedAt: at) }
+            return stable.map { DiskCache.Entry(key: key, fact: $0, fetchedAt: at, expiry: expiry[key]) }
         }
         disk.save(entries)
     }
@@ -202,6 +217,9 @@ nonisolated struct DiskCache: Sendable {
         var key: Key
         var fact: Stable
         var fetchedAt: Date
+        /// The provider's own expiry, for example a day for an unknown track
+        /// while a catalogue was busy. Nil: the key's age limit.
+        var expiry: Date? = nil
     }
 
     /// The kinds of facts that persist (A2).

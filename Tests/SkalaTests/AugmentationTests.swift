@@ -42,7 +42,7 @@ private struct FakeProvider: Provider {
         case .channels: return .channels([])
         case .nowPlaying: return .nowPlaying(NowPlaying(kind: .track, text: "T"), until: Date().addingTimeInterval(1.2))
         case .recentTracks: return .tracks([])
-        case .recording(let artist, let title): return .recording(Recording(artist: artist, title: title, catalogue: "fake"))
+        case .recording(let artist, let title): return .recording(Recording(artist: artist, title: title, catalogue: "fake"), until: nil)
         }
     }
 }
@@ -135,12 +135,33 @@ struct AugmentationTests {
         let first = store(cache: folder)
         let cover = URL(string: "https://example.org/600x600bb.jpg")
         first.put(.recording(artist: "Seafret", title: "Can't look away"),
-                  .recording(Recording(artist: "Seafret", title: "Can't Look Away", artwork: cover, catalogue: "iTunes")))
-        first.put(.recording(artist: "Nobody", title: "Nowhere"), .recording(nil))
+                  .recording(Recording(artist: "Seafret", title: "Can't Look Away", artwork: cover, catalogue: "iTunes"), until: nil))
+        first.put(.recording(artist: "Nobody", title: "Nowhere"), .recording(nil, until: nil))
+        let busy = Date().addingTimeInterval(RecordingProvider.retryAfterFailure)
+        first.put(.recording(artist: "Busy", title: "Day"), .recording(nil, until: busy))
         let second = store(cache: folder)
         #expect(second.cover(of: found) == cover)
         #expect(second.isFresh(.recording(artist: "Nobody", title: "Nowhere")))
         #expect(second.cover(of: unknown) == nil)
+        // An unknown while a catalogue was busy holds a day, also after a restart.
+        #expect(second.isFresh(.recording(artist: "Busy", title: "Day")))
+        second.now = { busy.addingTimeInterval(1) }
+        #expect(!second.isFresh(.recording(artist: "Busy", title: "Day")))
+        #expect(second.isFresh(.recording(artist: "Nobody", title: "Nowhere")))
+    }
+
+    @Test func aNearMatchCountsOnlyAboveTheThreshold() {
+        let store = store()
+        let near = NowPlaying(kind: .track, text: "Sing About Me, I'm Dying Thirst", artist: "Kendrick Lamar")
+        let far = NowPlaying(kind: .track, text: "Song", artist: "Someone")
+        let cover = URL(string: "https://example.org/c.jpg")
+        store.put(.recording(artist: "Kendrick Lamar", title: "Sing About Me, I'm Dying Thirst"),
+                  .recording(Recording(artist: "Kendrick Lamar", title: "Sing About Me, I'm Dying of Thirst", artwork: cover, catalogue: "iTunes", score: 0.9), until: nil))
+        store.put(.recording(artist: "Someone", title: "Song"),
+                  .recording(Recording(artist: "Someone", title: "Songs", artwork: cover, catalogue: "iTunes", score: 0.7), until: nil))
+        #expect(Preferences.matchThreshold == Match.defaultThreshold)
+        #expect(store.cover(of: near) == cover)
+        #expect(store.cover(of: far) == nil)
     }
 
     @Test(.enabled(if: ProcessInfo.processInfo.environment["SKALA_LIVE"] == "1"))

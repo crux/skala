@@ -135,7 +135,7 @@ nonisolated enum AdapterError: LocalizedError, Equatable {
 
 /// What the screens show: the menu status line, Copy Title and Control Center.
 nonisolated struct NowPlaying: Equatable, Sendable {
-    enum Kind: Sendable {
+    enum Kind: String, Sendable {
         case track
         case show
         case headline

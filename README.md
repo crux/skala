@@ -59,7 +59,17 @@ Most streams send only a line of text, the ICY title: often the show, a slogan o
 
 Skala asks the service again when a track ends. Between songs it keeps the show on screen, so a weather or traffic clip does not replace it. One minute after a song ends, while the host talks, the show replaces the song. The service is not documented; if it changes, Skala falls back to the ICY title.
 
-When a source knows a track but has no cover for it (DLF Nova, for example, has a placeholder picture for almost every song), Skala looks the track up by artist and title in music catalogues: first Apple's iTunes Search, then Deezer, then MusicBrainz with the Cover Art Archive. All three are free and need no account. A cover counts only when the artist and the title match; Skala shows no cover rather than a wrong one. A plain title line such as ByteFM's `Serge Chaloff - Thanks For The Memory` becomes artist, title and cover in the same way, but only when a catalogue knows the recording. A show name with a dash stays as the station sent it. Skala keeps what it found, and that a catalogue does not know a track, in `~/.cache/skala` for 30 days.
+When a source knows a track but has no cover for it (DLF Nova, for example, has a placeholder picture for almost every song), Skala looks the track up by artist and title in music catalogues: first Apple's iTunes Search, then Deezer, then MusicBrainz with the Cover Art Archive. All three are free and need no account. A cover counts only when the artist and the title are close enough. Skala gives each candidate a score from 0 to 1: the share of letters that are the same, for the artist and for the title, after case, accents, punctuation and tags like "(Radio Edit)" are left out. Different numbers give 0, so "Part 1" never matches "Part 2". A score of at least 0.85 counts. So a missing word still matches: ByteFM's "Sing About Me, I'm Dying Thirst" finds Kendrick Lamar's "…Dying of Thirst" at 0.91. A cover from such a near match has a small ≈ in its corner, and its tooltip names the catalogue, the title it knows and the score. A plain title line such as ByteFM's `Serge Chaloff - Thanks For The Memory` becomes artist, title and cover in the same way, but only when a catalogue knows the recording. A show name with a dash stays as the station sent it. Skala keeps what it found, and that no catalogue knows a track, in `~/.cache/skala` for 30 days. When a catalogue was busy, an unknown track is asked again after a day.
+
+To make the match stricter or looser (from 0.5 to 1; 1 accepts only exact matches):
+
+```sh
+defaults write com.crux.skala matchThreshold -float 0.9
+```
+
+The change counts at once, because Skala keeps the best candidate with its score.
+
+A station without such a service, such as ByteFM, gets its own list in the window: **Now Playing** shows what Skala heard on it since you tuned in, newest first, with covers where a catalogue confirmed the track. Skala keeps this list in memory for each station, so it is still there when you switch back. The list in the window starts empty at each launch; the history files keep everything (see Files).
 
 ## Groups
 
@@ -122,7 +132,7 @@ Bandcamp has no official API. Skala reads the same page data that Bandcamp's web
 
 ## Window
 
-**Show Window…** (⌘0) in the menu opens the Skala window. While it is open, Skala has a Dock icon and is in Cmd-Tab. When you close it, Skala is a menu bar app again.
+**Show Window…** (⌘1) in the menu opens the Skala window. While it is open, Skala has a Dock icon and is in Cmd-Tab. When you close it, Skala is a menu bar app again.
 
 - The sidebar has **Now Playing**, your stations and your groups. A station plays at a click. A group shows its channels in the middle; a click plays one.
 - **Now Playing** shows what the current channel holds: the tracks of a radio show, or the albums of a Daily article. A tick marks what you have heard. A click jumps there.
@@ -144,7 +154,20 @@ Skala takes the media keys only after you play a station for the first time.
 ## Files
 
 - `~/.config/skala/stations.json`: your stations and groups. This is yours; keep it in a backup.
-- `~/.cache/skala`: what Skala has found out about your stations, for example their websites. You can delete it at any time; Skala finds it again. Skala marks the folder as excluded from Time Machine backups.
+- `~/.config/skala/history/`: your listening history, one file per month (`2026-12.jsonl`). Each line is one item that played for at least 30 seconds: start, end, channel, artist, title, album, year, cover and link; for a Bandcamp show also the show page and the position. Skala only appends to these files. They are plain text: read them with any editor, `jq` or a spreadsheet.
+- `~/.cache/skala`: what Skala has found out about your stations and tracks, for example websites and covers. You can delete it at any time; Skala finds it again. Skala marks the folder as excluded from Time Machine backups.
+
+## Privacy
+
+Skala has no account, no analytics and no server of its own. Your stations and your listening history stay on your Mac.
+
+What does leave your Mac: Skala plays the streams and reads the pages of the stations you chose. For a track without a cover of its own, it asks music catalogues (iTunes Search, Deezer, MusicBrainz) by artist and title. A catalogue then sees which track your IP address asks about. To turn these lookups off (cover-free mode):
+
+```sh
+defaults write com.crux.skala lookUpCovers -bool false
+```
+
+Such tracks then have no cover, also those that Skala looked up before, and a title line like ByteFM's stays as the station sent it. Covers from the stations themselves (ARD, Bandcamp) stay. `defaults delete com.crux.skala lookUpCovers` turns the lookups on again.
 
 ## Log
 

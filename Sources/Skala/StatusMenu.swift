@@ -147,7 +147,7 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         let mute = add("Mute") { [weak self] in self?.player.toggleMute() }
         mute.state = player.isMuted ? .on : .off
         menu.addItem(.separator())
-        add("Show Window…", key: "0") { [weak self] in self?.showWindow?() }
+        add("Show Window…", key: "1") { [weak self] in self?.showWindow?() }
         add("Edit Stations…") { [weak self] in self?.openStationFile() }
         let login = add("Launch at Login") { [weak self] in
             guard let self else { return }

@@ -19,6 +19,12 @@ nonisolated struct Recording: Codable, Equatable, Sendable {
     var link: URL? = nil
     /// The catalogue that found it, for example "iTunes".
     var catalogue: String
+    /// How close it is to what the station sent, from 0 to 1 (Match.score).
+    /// Nil: an exact match, also for entries cached before scores existed.
+    var score: Double? = nil
+
+    var match: Double { score ?? 1 }
+    var isExact: Bool { match >= 1 }
 }
 
 /// A music catalogue that finds recordings by artist and title. It gives its
@@ -50,14 +56,39 @@ nonisolated enum Catalogues {
     }
 }
 
-/// Asks the catalogues in order and keeps the first match. When no catalogue
-/// knows the track, that is the fact. When one failed, the provider fails, so
-/// the queue tries again later instead of remembering a wrong "unknown".
+/// Preferences without a menu item, for `defaults write com.crux.skala <key> …`.
+nonisolated enum Preferences {
+    /// False: skala asks no music catalogue (cover-free mode). The catalogues
+    /// then learn nothing about what plays; tracks without a cover of their
+    /// own keep none, and a title line such as ByteFM's stays as sent.
+    static var lookUpCovers: Bool {
+        UserDefaults.standard.object(forKey: "lookUpCovers") as? Bool ?? true
+    }
+
+    /// How close a catalogue's recording must be to count, from 0.5 to 1
+    /// (Match.score). 1 accepts only exact matches. Skala keeps the best
+    /// candidate with its score, so a change counts at once, without a new lookup.
+    static var matchThreshold: Double {
+        let value = UserDefaults.standard.object(forKey: "matchThreshold") as? Double ?? Match.defaultThreshold
+        return min(max(value, Match.floor), 1)
+    }
+}
+
+/// Asks the catalogues in order and stops at the first candidate that reaches
+/// the threshold. Otherwise it keeps the best candidate of all, with its score:
+/// it counts when the threshold goes down later. When a catalogue was busy or
+/// failed and none reached the threshold, the fact holds for a day only, so
+/// skala asks again tomorrow without retrying now.
 nonisolated struct RecordingProvider: Provider {
     var catalogues: [any Catalogue] = Catalogues.all
+    /// Cover-free mode: with lookups off, no artist or title leaves the machine.
+    var enabled: @Sendable () -> Bool = { Preferences.lookUpCovers }
+    var threshold: @Sendable () -> Double = { Preferences.matchThreshold }
+    static let retryAfterFailure: TimeInterval = 24 * 3600
 
     func provides(_ key: Key) -> Bool {
-        if case .recording = key { true } else { false }
+        guard enabled(), case .recording = key else { return false }
+        return true
     }
 
     /// The catalogues pace themselves; the queue runs two lookups at a time.
@@ -65,32 +96,74 @@ nonisolated struct RecordingProvider: Provider {
 
     func fetch(_ key: Key) async throws -> Fact {
         guard case .recording(let artist, let title) = key else { throw AdapterError.nothingToPlay("catalogues") }
-        var failure: (any Error)?
+        let threshold = threshold()
+        var best: Recording?
+        var failed = false
         for catalogue in catalogues {
             do {
                 let found = try await catalogue.search(artist: artist, title: title)
-                if let match = Match.best(found, artist: artist, title: title) { return .recording(match) }
+                guard let candidate = Match.best(found, artist: artist, title: title) else { continue }
+                if candidate.match >= threshold { return .recording(candidate, until: nil) }
+                if candidate.match > best?.match ?? 0 { best = candidate }
             } catch {
                 Logger(subsystem: Log.subsystem, category: "catalogue")
                     .info("\(catalogue.name, privacy: .public) failed for \(artist, privacy: .public) – \(title, privacy: .public): \(error.localizedDescription, privacy: .public)")
-                failure = failure ?? error
+                failed = true
             }
         }
-        if let failure { throw failure }
-        return .recording(nil)
+        return .recording(best, until: failed ? Date().addingTimeInterval(Self.retryAfterFailure) : nil)
     }
 }
 
-/// The rule that decides whether a catalogue's recording is the radio's track.
-/// The first credited artist must be the same, and the title without version
-/// tags. Case, accents and punctuation do not count. A missing cover is better
-/// than a wrong one, so there is no fuzzy match.
+/// How close a catalogue's recording is to the radio's track, as a number.
+/// Both sides are normalised first: the first credited artist, the title
+/// without version tags, no case, accents or punctuation. Then the score is
+/// 1 minus the share of letters that differ (edit distance), for the artist
+/// and for the title; the lower of the two counts. Different numbers make it
+/// 0, so "Part 1" never matches "Part 2". 1 is an exact match.
 nonisolated enum Match {
+    /// A missing "of" in a title of 30 letters gives about 0.9; "Intro" and
+    /// "Outro" give 0.6. A missing cover is better than a wrong one.
+    static let defaultThreshold = 0.85
+    /// Below this a candidate is not kept at all.
+    static let floor = 0.5
+
+    /// The closest candidate with its score, nil when none reaches the floor.
+    /// At the same score the one with a cover wins.
     static func best(_ found: [Recording], artist: String, title: String) -> Recording? {
         let wantedArtist = Self.artist(artist), wantedTitle = Self.title(title)
         guard !wantedArtist.isEmpty, !wantedTitle.isEmpty else { return nil }
-        let matches = found.filter { Self.artist($0.artist) == wantedArtist && Self.title($0.title) == wantedTitle }
-        return matches.first { $0.artwork != nil } ?? matches.first
+        let scored = found.map { candidate -> Recording in
+            var scored = candidate
+            let value = min(similarity(Self.artist(candidate.artist), wantedArtist), similarity(Self.title(candidate.title), wantedTitle))
+            scored.score = value >= 1 ? nil : value
+            return scored
+        }
+        let kept = scored.filter { $0.match >= floor }
+        guard let top = kept.map(\.match).max() else { return nil }
+        let closest = kept.filter { $0.match == top }
+        return closest.first { $0.artwork != nil } ?? closest.first
+    }
+
+    /// The score of two normalised texts: 1 minus the edit distance per letter
+    /// of the longer one. Texts with different numbers score 0.
+    static func similarity(_ a: String, _ b: String) -> Double {
+        if a == b { return 1 }
+        func numbers(_ text: String) -> [Substring] { text.split { !$0.isNumber } }
+        guard numbers(a) == numbers(b) else { return 0 }
+        let x = Array(a), y = Array(b)
+        guard !x.isEmpty, !y.isEmpty else { return 0 }
+        var row = Array(0...y.count)
+        for i in 1...x.count {
+            var previous = row[0]
+            row[0] = i
+            for j in 1...y.count {
+                let current = row[j]
+                row[j] = x[i - 1] == y[j - 1] ? previous : 1 + min(previous, row[j], row[j - 1])
+                previous = current
+            }
+        }
+        return max(0, 1 - Double(row[y.count]) / Double(max(x.count, y.count)))
     }
 
     /// The first credited artist: "Troye Sivan & X" → "troye sivan", "The Cure" → "cure".

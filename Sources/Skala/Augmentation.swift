@@ -75,12 +75,18 @@ nonisolated enum Fact: Equatable, Sendable {
     /// What plays now, valid until the given time (for music: the end of the track).
     case nowPlaying(NowPlaying, until: Date)
     case tracks([NowPlaying])
-    /// Nil: no catalogue knows the track. That is a fact too, and it stops the asking.
-    case recording(Recording?)
+    /// The closest recording of the catalogues, with its score. Nil: no
+    /// catalogue knows the track; that is a fact too, and it stops the asking.
+    /// With a date: a catalogue was busy, so the fact holds until then only.
+    case recording(Recording?, until: Date?)
 
     /// The provider's own expiry, before Key.maxAge.
     var expiry: Date? {
-        if case .nowPlaying(_, let until) = self { until } else { nil }
+        switch self {
+        case .nowPlaying(_, let until): until
+        case .recording(_, let until): until
+        default: nil
+        }
     }
 }
 

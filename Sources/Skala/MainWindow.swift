@@ -9,13 +9,15 @@ final class MainWindowController: NSObject, NSWindowDelegate {
     private let stations: StationList
     private let lists: ChannelLists
     private let info: InfoStore
+    private let history: History
     private var window: NSWindow?
 
-    init(player: Player, stations: StationList, lists: ChannelLists, info: InfoStore) {
+    init(player: Player, stations: StationList, lists: ChannelLists, info: InfoStore, history: History) {
         self.player = player
         self.stations = stations
         self.lists = lists
         self.info = info
+        self.history = history
     }
 
     func show() {
@@ -31,7 +33,7 @@ final class MainWindowController: NSObject, NSWindowDelegate {
     }
 
     private func makeWindow() -> NSWindow {
-        let hosting = NSHostingController(rootView: MainView(player: player, stations: stations, lists: lists, info: info))
+        let hosting = NSHostingController(rootView: MainView(player: player, stations: stations, lists: lists, info: info, history: history))
         hosting.sizingOptions = []
         let window = NSWindow(contentViewController: hosting)
         window.title = "Skala"
@@ -57,6 +59,7 @@ struct MainView: View {
     let stations: StationList
     let lists: ChannelLists
     let info: InfoStore
+    let history: History
     @State private var selection: SidebarItem? = .nowPlaying
 
     var body: some View {
@@ -70,7 +73,7 @@ struct MainView: View {
                     ChannelList(title: path.components(separatedBy: "/").last ?? path, player: player,
                                 channels: channels(at: path), problem: problem(at: path))
                 default:
-                    ContentList(player: player, info: info)
+                    ContentList(player: player, info: info, history: history)
                 }
                 Divider()
                 NowPlayingBar(player: player, info: info, allStations: stations.stations + lists.allStations)
@@ -239,11 +242,12 @@ struct ChannelList: View {
 struct ContentList: View {
     let player: Player
     let info: InfoStore
+    let history: History
 
     var body: some View {
         if let station = player.station, player.state != .stopped {
             if player.contents.isEmpty {
-                LiveTrackList(player: player, info: info, station: station)
+                LiveTrackList(player: player, info: info, history: history, station: station)
             } else {
                 ScrollViewReader { proxy in
                     List {
@@ -317,7 +321,7 @@ struct NowPlayingBar: View {
     @ViewBuilder
     private var artwork: some View {
         if let url = info.cover(of: player.nowPlaying) {
-            StoreImage(info: info, url: url)
+            StoreImage(info: info, url: url).modifier(CatalogueMark(recording: info.recording(of: player.sourceValue)))
         } else {
             Image(nsImage: NSApp.applicationIconImage).resizable()
         }
@@ -412,9 +416,12 @@ struct StoreImage: View {
 /// For a live station: the tracks it played recently, newest first, when a
 /// provider knows them (ARD). The list is a need of its own: the view posts it
 /// while visible, again at each new track, and withdraws it when it goes away.
+/// A station without such a provider, such as ByteFM, shows what skala heard
+/// on it instead, from the history.
 struct LiveTrackList: View {
     let player: Player
     let info: InfoStore
+    let history: History
     let station: Station
     @State private var owner = UUID()
 
@@ -422,22 +429,31 @@ struct LiveTrackList: View {
 
     var body: some View {
         Group {
-            if let tracks = info.recentTracks(station.url), !tracks.isEmpty {
-                List {
-                    Section("\(station.name) – played recently") {
-                        ForEach(Array(tracks.enumerated()), id: \.offset) { index, track in
-                            row(track, current: index == 0 && track.line == player.nowPlaying?.line)
+            if info.canProvide(key) {
+                if let tracks = info.recentTracks(station.url), !tracks.isEmpty {
+                    List {
+                        Section("\(station.name) – played recently") {
+                            ForEach(Array(tracks.enumerated()), id: \.offset) { index, track in
+                                row(track, start: track.start, current: index == 0 && track.line == player.nowPlaying?.line)
+                            }
                         }
                     }
+                } else {
+                    placeholder("Loading the recent tracks …")
                 }
             } else {
-                VStack(spacing: 8) {
-                    Text(station.name).font(.title2)
-                    Text(player.title ?? "Live stream").foregroundStyle(.secondary)
-                    Text(info.canProvide(key) ? "Loading the recent tracks …" : "This live stream has no track list.")
-                        .font(.caption).foregroundStyle(.tertiary)
+                let heard = history.heard(on: station.url)
+                if let first = heard.last {
+                    List {
+                        Section("\(station.name) – heard since \(first.start.formatted(date: .omitted, time: .shortened))") {
+                            ForEach(heard) { entry in
+                                row(entry.value, start: entry.start, current: entry.end == nil)
+                            }
+                        }
+                    }
+                } else {
+                    placeholder("Skala lists what it hears on this station.")
                 }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
         .onAppear(perform: ask)
@@ -450,20 +466,31 @@ struct LiveTrackList: View {
         info.need(key, priority: .visible, owner: owner)
     }
 
-    private func row(_ track: NowPlaying, current: Bool) -> some View {
-        HStack(spacing: 10) {
+    private func placeholder(_ note: String) -> some View {
+        VStack(spacing: 8) {
+            Text(station.name).font(.title2)
+            Text(player.title ?? "Live stream").foregroundStyle(.secondary)
+            Text(note).font(.caption).foregroundStyle(.tertiary)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    /// A row shows the value as a catalogue confirmed it; the cover asks with the source value.
+    private func row(_ value: NowPlaying, start: Date?, current: Bool) -> some View {
+        let shown = info.confirmed(value) ?? value
+        return HStack(spacing: 10) {
             Group {
-                TrackCover(info: info, track: track)
+                TrackCover(info: info, track: value)
             }
             .frame(width: 34, height: 34)
             .clipShape(RoundedRectangle(cornerRadius: 4))
             VStack(alignment: .leading, spacing: 1) {
-                Text(track.text).lineLimit(1).fontWeight(current ? .semibold : .regular)
-                if let artist = track.artist { Text(artist).font(.caption).foregroundStyle(.secondary).lineLimit(1) }
+                Text(shown.text).lineLimit(1).fontWeight(current ? .semibold : .regular)
+                if let artist = shown.artist { Text(artist).font(.caption).foregroundStyle(.secondary).lineLimit(1) }
             }
             Spacer()
             if current { Image(systemName: "speaker.wave.2.fill").foregroundStyle(.tint) }
-            if let start = track.start {
+            if let start {
                 Text(start.formatted(date: .omitted, time: .shortened)).font(.caption).foregroundStyle(.secondary).monospacedDigit()
             }
         }
@@ -481,7 +508,11 @@ struct TrackCover: View {
 
     var body: some View {
         Group {
-            if let url = info.cover(of: track) { StoreImage(info: info, url: url) } else { Color.secondary.opacity(0.15) }
+            if let url = info.cover(of: track) {
+                StoreImage(info: info, url: url).modifier(CatalogueMark(recording: info.recording(of: track)))
+            } else {
+                Color.secondary.opacity(0.15)
+            }
         }
         .onAppear { ask(track) }
         .onChange(of: track) { old, new in
@@ -495,5 +526,37 @@ struct TrackCover: View {
 
     private func ask(_ track: NowPlaying) {
         if let key = Key.recording(of: track) { info.need(key, priority: .visible, owner: owner) }
+    }
+}
+
+/// A cover that a catalogue found names its source in a tooltip. A near match
+/// also gets a small "≈" in its corner: it may be another recording (A8).
+struct CatalogueMark: ViewModifier {
+    let recording: Recording?
+
+    func body(content: Content) -> some View {
+        if let recording {
+            content
+                .overlay(alignment: .bottomTrailing) {
+                    if !recording.isExact {
+                        Text("≈")
+                            .font(.system(size: 9, weight: .semibold))
+                            .foregroundStyle(.secondary)
+                            .padding(.horizontal, 3)
+                            .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 3))
+                            .padding(2)
+                    }
+                }
+                .help(Self.tooltip(recording))
+        } else {
+            content
+        }
+    }
+
+    static func tooltip(_ recording: Recording) -> String {
+        var text = "Cover from \(recording.catalogue): \(recording.artist) – \(recording.title)"
+        if let album = recording.album { text += " · \(album)" }
+        if !recording.isExact { text += " · match \(Int((recording.match * 100).rounded())) %" }
+        return text
     }
 }

@@ -70,7 +70,7 @@ struct RecordingTests {
             FakeCatalogue(name: "two", found: [hit("two")], asked: asked),
             FakeCatalogue(name: "three", found: [hit("three")], asked: asked),
         ])
-        #expect(try await provider.fetch(key) == .recording(hit("two")))
+        #expect(try await provider.fetch(key) == .recording(hit("two"), until: nil))
         #expect(await asked.names == ["one", "two"])
     }
 
@@ -80,15 +80,67 @@ struct RecordingTests {
             FakeCatalogue(name: "one", fails: true, asked: asked),
             FakeCatalogue(name: "two", found: [hit("two")], asked: asked),
         ])
-        #expect(try await provider.fetch(key) == .recording(hit("two")))
+        #expect(try await provider.fetch(key) == .recording(hit("two"), until: nil))
     }
 
-    @Test func unknownEverywhereIsAFactButAFailureIsNot() async throws {
+    @Test func unknownEverywhereHoldsLongButWithABusyCatalogueOnlyADay() async throws {
         let asked = Asked()
         let unknown = RecordingProvider(catalogues: [FakeCatalogue(name: "one", asked: asked), FakeCatalogue(name: "two", asked: asked)])
-        #expect(try await unknown.fetch(key) == .recording(nil))
-        let failed = RecordingProvider(catalogues: [FakeCatalogue(name: "one", fails: true, asked: asked), FakeCatalogue(name: "two", asked: asked)])
-        await #expect(throws: AdapterError.http("one", 503)) { try await failed.fetch(key) }
+        #expect(try await unknown.fetch(key) == .recording(nil, until: nil))
+        let busy = RecordingProvider(catalogues: [FakeCatalogue(name: "one", asked: asked), FakeCatalogue(name: "two", fails: true, asked: asked)])
+        guard case .recording(nil, let until?) = try await busy.fetch(key) else { Issue.record("no day-long unknown"); return }
+        #expect(abs(until.timeIntervalSinceNow - RecordingProvider.retryAfterFailure) < 60)
+    }
+
+    // MARK: Score
+
+    @Test func theScoreMeasuresHowCloseArtistAndTitleAre() {
+        #expect(Match.similarity(Match.title("Sing About Me, I'm Dying Thirst"), Match.title("Sing About Me, I'm Dying of Thirst")) > 0.9)
+        #expect(Match.similarity(Match.title("Sing About Me, I'm Dying Thrist"), Match.title("Sing About Me, I'm Dying Thirst")) > 0.9)
+        #expect(Match.similarity("intro", "outro") < 0.7)
+        #expect(Match.similarity("part 1", "part 2") == 0)
+        #expect(Match.similarity("symphony no 5", "symphony no 6") == 0)
+        #expect(Match.similarity("over you", "over you") == 1)
+        #expect(Match.similarity(Match.artist("The Kills"), Match.artist("The Killers")) < Match.defaultThreshold)
+    }
+
+    @Test func theClosestCandidateWinsWithItsScoreAndAnExactOneHasNone() throws {
+        let found = [
+            Recording(artist: "Kendrick Lamar", title: "Sing About Me", catalogue: "t"),
+            Recording(artist: "Kendrick Lamar", title: "Sing About Me, I'm Dying of Thirst", catalogue: "t"),
+            Recording(artist: "Mateo", title: "Sing About Me", catalogue: "t"),
+        ]
+        let best = try #require(Match.best(found, artist: "Kendrick Lamar", title: "Sing About Me, I'm Dying Thirst"))
+        #expect(best.title == "Sing About Me, I'm Dying of Thirst")
+        #expect(best.match > Match.defaultThreshold && best.match < 1)
+        #expect(Match.best([hit("x")], artist: "Seafret", title: "Can't look away")?.score == nil)
+    }
+
+    @Test func belowTheThresholdTheCascadeGoesOnAndKeepsTheBest() async throws {
+        let asked = Asked()
+        let near = Recording(artist: "Seafret", title: "Can't Look Aways", catalogue: "one")
+        let nearer = Recording(artist: "Seafret", title: "Cant Look Away!", catalogue: "two")
+        var provider = RecordingProvider(catalogues: [
+            FakeCatalogue(name: "one", found: [near], asked: asked),
+            FakeCatalogue(name: "two", found: [Recording(artist: "Seafret", title: "Can't Look Awayyy", catalogue: "two")], asked: asked),
+        ])
+        provider.threshold = { 1 }
+        guard case .recording(let kept?, nil) = try await provider.fetch(key) else { Issue.record("nothing kept"); return }
+        #expect(kept.catalogue == "one")
+        #expect(kept.match < 1)
+        #expect(await asked.names == ["one", "two"])
+        provider.catalogues = [FakeCatalogue(name: "two", found: [nearer], asked: asked)]
+        guard case .recording(let exact?, nil) = try await provider.fetch(key) else { Issue.record("no exact match"); return }
+        #expect(exact.isExact)
+    }
+
+    @Test func coverFreeModeAsksNoCatalogue() async {
+        var provider = RecordingProvider(catalogues: [FakeCatalogue(name: "one", found: [hit("one")], asked: Asked())])
+        provider.enabled = { false }
+        #expect(provider.provides(key) == false)
+        let store = await InfoStore(cacheDirectory: nil, providers: [provider])
+        await store.need(key, priority: .playing)
+        #expect(await store.problems.isEmpty)
     }
 
     @Test func onlyTracksWithArtistAndWithoutCoverAreLookedUp() {
@@ -163,18 +215,19 @@ struct RecordingTests {
     func liveLookupOfRadioTracksThroughTheCascade() async throws {
         let provider = RecordingProvider()
         for (artist, title) in [("Seafret", "Can't look away"), ("Meek", "Terminally Verbal"), ("Chet Faker", "Over You (Radio Edit)")] {
-            guard case .recording(let found) = try await provider.fetch(.recording(artist: artist, title: title)) else {
+            guard case .recording(let found, _) = try await provider.fetch(.recording(artist: artist, title: title)) else {
                 Issue.record("no recording fact"); continue
             }
             #expect(found?.artwork != nil)
             print("live:", artist, "–", title, "→", found?.catalogue ?? "-", found?.album ?? "-", found?.year ?? 0, found?.artwork?.absoluteString ?? "-")
         }
         // ByteFM title lines (A6): a track is confirmed, a show name is not.
-        for (line, known) in [("Serge Chaloff - Thanks For The Memory", true), ("Electro Royale - Mit Martin Böttcher", false)] {
+        for (line, known) in [("Serge Chaloff - Thanks For The Memory", true), ("Electro Royale - Mit Martin Böttcher", false),
+                              ("Kendrick Lamar - Sing About Me, I’m Dying Thirst", true)] {
             let key = try #require(Key.recording(of: NowPlaying(kind: .show, text: line, guess: ICYAdapter.guess(line))))
-            guard case .recording(let found) = try await provider.fetch(key) else { Issue.record("no recording fact"); continue }
-            #expect((found != nil) == known, "\(line)")
-            print("live:", line, "→", found.map { "\($0.catalogue): \($0.album ?? "-")" } ?? "unknown, stays a show")
+            guard case .recording(let found, _) = try await provider.fetch(key) else { Issue.record("no recording fact"); continue }
+            #expect((found.map { $0.match >= Match.defaultThreshold } ?? false) == known, "\(line)")
+            print("live:", line, "→", found.map { "\($0.catalogue): \($0.title) on \($0.album ?? "-"), match \($0.match)" } ?? "unknown, stays a show")
         }
     }
 }
