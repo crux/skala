@@ -93,6 +93,14 @@ final class InfoStore {
         return NowPlaying(kind: .track, text: guess.title, artist: guess.artist, artwork: recording.artwork, start: value.start)
     }
 
+    /// "Not this track" (T3): the match is wrong, says the listener. Skala
+    /// forgets it for good and shows no cover rather than this one; a later
+    /// lookup does not bring it back. Deleting the cache undoes it.
+    func reject(_ value: NowPlaying?) {
+        guard let key = Key.recording(of: value) else { return }
+        put(key, .recording(nil, until: .distantFuture))
+    }
+
     /// The cover of a value: its own, else the one a catalogue found.
     func cover(of value: NowPlaying?) -> URL? {
         value?.artwork ?? recording(of: value)?.artwork
@@ -160,7 +168,9 @@ final class InfoStore {
         case .recording(let found, let until):
             let text = found.map {
                 "\($0.catalogue): \($0.artist) – \($0.title) on \($0.album ?? "?"), match \(String(format: "%.2f", $0.match))"
-            } ?? (until == nil ? "no catalogue knows it" : "no match, a catalogue was busy; again after a day")
+            } ?? (until == nil ? "no catalogue knows it"
+                  : until == .distantFuture ? "not this track, says the listener"
+                  : "no match, a catalogue was busy; again after a day")
             log.info("\(text, privacy: .public) for \(String(describing: key), privacy: .public)")
         }
         facts[key] = fact

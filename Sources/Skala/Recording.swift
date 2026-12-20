@@ -118,13 +118,15 @@ nonisolated struct RecordingProvider: Provider {
 /// How close a catalogue's recording is to the radio's track, as a number.
 /// Both sides are normalised first: the first credited artist, the title
 /// without version tags, no case, accents or punctuation. Then the score is
-/// 1 minus the share of letters that differ (edit distance), for the artist
-/// and for the title; the lower of the two counts. Different numbers make it
+/// 1 minus the share of letters that differ (edit distance, where two swapped
+/// neighbours count as one change), for the artist and for the title; the
+/// lower of the two counts. Different numbers make it
 /// 0, so "Part 1" never matches "Part 2". 1 is an exact match.
 nonisolated enum Match {
-    /// A missing "of" in a title of 30 letters gives about 0.9; "Intro" and
-    /// "Outro" give 0.6. A missing cover is better than a wrong one.
-    static let defaultThreshold = 0.85
+    /// A missing "of" in a title of 30 letters gives about 0.9, "Chico Buraque"
+    /// for "Chico Buarque" 0.92; "Intro" and "Outro" give 0.6. Dirk lowered it
+    /// from 0.85 after real use. A missing cover is better than a wrong one.
+    static let defaultThreshold = 0.81
     /// Below this a candidate is not kept at all.
     static let floor = 0.5
 
@@ -153,17 +155,27 @@ nonisolated enum Match {
         guard numbers(a) == numbers(b) else { return 0 }
         let x = Array(a), y = Array(b)
         guard !x.isEmpty, !y.isEmpty else { return 0 }
-        var row = Array(0...y.count)
+        return max(0, 1 - Double(distance(x, y)) / Double(max(x.count, y.count)))
+    }
+
+    /// Changes from one text to the other: a letter added, left out or
+    /// replaced, or two neighbours swapped (optimal string alignment).
+    static func distance(_ x: [Character], _ y: [Character]) -> Int {
+        guard !x.isEmpty else { return y.count }
+        guard !y.isEmpty else { return x.count }
+        var d = Array(repeating: Array(repeating: 0, count: y.count + 1), count: x.count + 1)
+        for i in 0...x.count { d[i][0] = i }
+        for j in 0...y.count { d[0][j] = j }
         for i in 1...x.count {
-            var previous = row[0]
-            row[0] = i
             for j in 1...y.count {
-                let current = row[j]
-                row[j] = x[i - 1] == y[j - 1] ? previous : 1 + min(previous, row[j], row[j - 1])
-                previous = current
+                let cost = x[i - 1] == y[j - 1] ? 0 : 1
+                d[i][j] = min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + cost)
+                if i > 1, j > 1, x[i - 1] == y[j - 2], x[i - 2] == y[j - 1] {
+                    d[i][j] = min(d[i][j], d[i - 2][j - 2] + 1)
+                }
             }
         }
-        return max(0, 1 - Double(row[y.count]) / Double(max(x.count, y.count)))
+        return d[x.count][y.count]
     }
 
     /// The first credited artist: "Troye Sivan & X" → "troye sivan", "The Cure" → "cure".

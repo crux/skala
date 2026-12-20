@@ -97,6 +97,7 @@ struct RecordingTests {
     @Test func theScoreMeasuresHowCloseArtistAndTitleAre() {
         #expect(Match.similarity(Match.title("Sing About Me, I'm Dying Thirst"), Match.title("Sing About Me, I'm Dying of Thirst")) > 0.9)
         #expect(Match.similarity(Match.title("Sing About Me, I'm Dying Thrist"), Match.title("Sing About Me, I'm Dying Thirst")) > 0.9)
+        #expect(Match.similarity(Match.artist("Chico Buraque"), Match.artist("Chico Buarque")) > 0.9)
         #expect(Match.similarity("intro", "outro") < 0.7)
         #expect(Match.similarity("part 1", "part 2") == 0)
         #expect(Match.similarity("symphony no 5", "symphony no 6") == 0)
