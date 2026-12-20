@@ -40,6 +40,9 @@ private struct FakeProvider: Provider {
         case .image: return .image(Data([1, 2, 3]))
         case .website: return .website(URL(string: "https://example.org"))
         case .channels: return .channels([])
+        case .nowPlaying: return .nowPlaying(NowPlaying(kind: .track, text: "T"), until: Date().addingTimeInterval(1.2))
+        case .recentTracks: return .tracks([])
+        case .recording(let artist, let title): return .recording(Recording(artist: artist, title: title, catalogue: "fake"))
         }
     }
 }
@@ -125,6 +128,21 @@ struct AugmentationTests {
         #expect(excluded == true)
     }
 
+    @Test func recordingsAndUnknownTracksSurviveARestart() {
+        let folder = FileManager.default.temporaryDirectory.appending(path: "skala-test-\(UUID().uuidString)")
+        let found = NowPlaying(kind: .track, text: "Can't look away", artist: "Seafret")
+        let unknown = NowPlaying(kind: .track, text: "Nowhere", artist: "Nobody")
+        let first = store(cache: folder)
+        let cover = URL(string: "https://example.org/600x600bb.jpg")
+        first.put(.recording(artist: "Seafret", title: "Can't look away"),
+                  .recording(Recording(artist: "Seafret", title: "Can't Look Away", artwork: cover, catalogue: "iTunes")))
+        first.put(.recording(artist: "Nobody", title: "Nowhere"), .recording(nil))
+        let second = store(cache: folder)
+        #expect(second.cover(of: found) == cover)
+        #expect(second.isFresh(.recording(artist: "Nobody", title: "Nowhere")))
+        #expect(second.cover(of: unknown) == nil)
+    }
+
     @Test(.enabled(if: ProcessInfo.processInfo.environment["SKALA_LIVE"] == "1"))
     func liveWebsiteAndImageThroughTheRealProviders() async throws {
         let folder = FileManager.default.temporaryDirectory.appending(path: "skala-live-\(UUID().uuidString)")
@@ -138,6 +156,23 @@ struct AugmentationTests {
         #expect((store.image(cover)?.size.width ?? 0) > 100)
         #expect(FileManager.default.fileExists(atPath: folder.appending(path: "facts.json").path))
         print("live:", store.website(stream)?.absoluteString ?? "-", store.image(cover)?.size ?? .zero)
+    }
+
+    @Test func aWatchedNeedIsAskedAgainWhenItsFactExpires() async throws {
+        let store = store()
+        let stream = try #require(URL(string: "https://dispatcher.rndfnk.com/rbb/radioeins/live/mp3/128/stream.mp3"))
+        await gate.open()
+        store.watch(.nowPlaying(stream))
+        // The fake fact expires after 1.2 s; the store asks again by itself.
+        #expect(await eventually { store.nowPlaying(stream) != nil })
+        try await Task.sleep(for: .seconds(2.5))
+        #expect(await log.keys.filter { $0 == .nowPlaying(stream) }.count >= 2)
+        store.unwatch(.nowPlaying(stream))
+        // A fetch that started just before the unwatch still finishes; then nothing more.
+        try await Task.sleep(for: .seconds(0.5))
+        let asked = await log.keys.count
+        try await Task.sleep(for: .seconds(2))
+        #expect(await log.keys.count == asked)
     }
 
     @Test func aFailureIsReportedAndRetriedLater() async {

@@ -37,8 +37,19 @@ nonisolated struct ICYAdapter: Adapter {
     func nowPlaying(for signal: Signal, on station: Station) -> NowPlaying? {
         switch signal {
         case .icyTitle(let raw):
-            station.displayTitle(raw).map { NowPlaying(kind: .show, text: $0) }
+            station.displayTitle(raw).map { NowPlaying(kind: .show, text: $0, guess: Self.guess($0)) }
         }
+    }
+
+    /// A title line read as "Artist - Title", for a catalogue to confirm (A6).
+    /// ByteFM uses the same dash in show names ("Electro Royale - Mit Martin
+    /// Böttcher"), so the line stays a show until a catalogue knows the recording.
+    static func guess(_ line: String) -> NowPlaying.Guess? {
+        guard let range = line.range(of: " - ") else { return nil }
+        let artist = line[..<range.lowerBound].trimmingCharacters(in: .whitespaces)
+        let title = line[range.upperBound...].trimmingCharacters(in: .whitespaces)
+        guard !artist.isEmpty, !title.isEmpty else { return nil }
+        return NowPlaying.Guess(artist: artist, title: title)
     }
 
     /// The icy-url header as a web address. A value without a scheme gets https.

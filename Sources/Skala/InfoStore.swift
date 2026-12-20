@@ -16,6 +16,11 @@ final class InfoStore {
     /// The clock, replaceable in tests.
     @ObservationIgnored var now: () -> Date = Date.init
     @ObservationIgnored private var fetchedAt: [Key: Date] = [:]
+    /// The provider's own expiry per key, for example the end of a track.
+    @ObservationIgnored private var expiry: [Key: Date] = [:]
+    /// Live needs: asked again whenever their fact expires, until unwatched.
+    @ObservationIgnored private var watched: [Key: Priority] = [:]
+    @ObservationIgnored private var renewals: [Key: Task<Void, Never>] = [:]
     @ObservationIgnored private var decoded: [URL: NSImage] = [:]
     @ObservationIgnored private let disk: DiskCache?
     private let log = Logger(subsystem: Log.subsystem, category: "info")
@@ -45,6 +50,47 @@ final class InfoStore {
         queue.release(key, owner: owner)
     }
 
+    /// A live need, for example what plays on the current station. The store
+    /// asks again whenever the fact expires, at the time the provider set,
+    /// until the display unwatches it.
+    func watch(_ key: Key, priority: Priority = .playing) {
+        watched[key] = priority
+        need(key, priority: priority)
+        scheduleRenewal(key)
+    }
+
+    func unwatch(_ key: Key) {
+        watched[key] = nil
+        renewals.removeValue(forKey: key)?.cancel()
+    }
+
+    /// True when some provider can fill the need at all.
+    func canProvide(_ key: Key) -> Bool {
+        queue.canProvide(key)
+    }
+
+    /// What plays now on a live station, as a provider reported it.
+    func nowPlaying(_ stream: URL) -> NowPlaying? {
+        guard case .nowPlaying(let value, _)? = facts[.nowPlaying(stream)] else { return nil }
+        return value
+    }
+
+    /// The recording a catalogue found for a track without a cover of its own.
+    func recording(of value: NowPlaying?) -> Recording? {
+        guard let key = Key.recording(of: value), case .recording(let recording)? = facts[key] else { return nil }
+        return recording
+    }
+
+    /// The cover of a value: its own, else the one a catalogue found.
+    func cover(of value: NowPlaying?) -> URL? {
+        value?.artwork ?? recording(of: value)?.artwork
+    }
+
+    func recentTracks(_ stream: URL) -> [NowPlaying]? {
+        guard case .tracks(let tracks)? = facts[.recentTracks(stream)] else { return nil }
+        return tracks
+    }
+
     func image(_ url: URL?) -> NSImage? {
         guard let url, case .image(let data)? = facts[.image(url)] else { return nil }
         if let image = decoded[url] { return image }
@@ -65,9 +111,29 @@ final class InfoStore {
     }
 
     func isFresh(_ key: Key) -> Bool {
-        guard let at = fetchedAt[key] else { return false }
-        guard let maxAge = key.maxAge else { return true }
-        return now().timeIntervalSince(at) < maxAge
+        guard let due = staleAt(key) else { return fetchedAt[key] != nil }
+        return now() < due
+    }
+
+    /// When the fact for a key turns stale: the provider's expiry, else its age limit.
+    private func staleAt(_ key: Key) -> Date? {
+        if let until = expiry[key] { return until }
+        guard let at = fetchedAt[key], let maxAge = key.maxAge else { return nil }
+        return at.addingTimeInterval(maxAge)
+    }
+
+    /// Asks again for a watched key when its fact turns stale.
+    private func scheduleRenewal(_ key: Key, after fallback: TimeInterval? = nil) {
+        guard watched[key] != nil else { return }
+        renewals[key]?.cancel()
+        let due = fallback.map { now().addingTimeInterval($0) } ?? staleAt(key)
+        guard let due else { return }
+        let delay = max(1, due.timeIntervalSince(now()))
+        renewals[key] = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(delay))
+            guard !Task.isCancelled, let self, let priority = self.watched[key] else { return }
+            self.need(key, priority: priority)
+        }
     }
 
     // MARK: The receiving side
@@ -77,16 +143,25 @@ final class InfoStore {
         case .image(let data): log.debug("image \(data.count) bytes for \(String(describing: key), privacy: .public)")
         case .website(let url): log.info("website \(url?.absoluteString ?? "none", privacy: .public) for \(String(describing: key), privacy: .public)")
         case .channels(let list): log.info("\(list.count) channels for \(String(describing: key), privacy: .public)")
+        case .nowPlaying(let value, let until): log.info("now \(value.line, privacy: .public) until \(until, privacy: .public)")
+        case .tracks(let tracks): log.info("\(tracks.count) recent tracks for \(String(describing: key), privacy: .public)")
+        case .recording(let found):
+            let text = found.map { "\($0.catalogue): \($0.artist) – \($0.title) on \($0.album ?? "?")" } ?? "no catalogue knows it"
+            log.info("\(text, privacy: .public) for \(String(describing: key), privacy: .public)")
         }
         facts[key] = fact
         fetchedAt[key] = now()
+        expiry[key] = fact.expiry
         problems[key] = nil
+        scheduleRenewal(key)
         if case .image(let url) = key { decoded[url] = nil }
         if key.persists { saveDisk() }
     }
 
     func fail(_ key: Key, _ message: String) {
         problems[key] = message
+        // A watched need keeps trying, calmly, after the queue's own retries.
+        scheduleRenewal(key, after: 60)
         log.error("\(String(describing: key), privacy: .public): \(message, privacy: .public)")
     }
 
@@ -94,41 +169,56 @@ final class InfoStore {
 
     private func loadDisk() {
         guard let disk else { return }
-        for (name, stored) in disk.load() {
-            guard name.hasPrefix("website "), let stream = URL(string: String(name.dropFirst("website ".count))) else { continue }
-            facts[.website(stream)] = .website(stored.value.flatMap { URL(string: $0) })
-            fetchedAt[.website(stream)] = stored.fetchedAt
+        for entry in disk.load() where entry.key.persists {
+            facts[entry.key] = switch entry.fact {
+            case .website(let url): .website(url)
+            case .recording(let recording): .recording(recording)
+            }
+            fetchedAt[entry.key] = entry.fetchedAt
         }
     }
 
     private func saveDisk() {
         guard let disk else { return }
-        var stored: [String: DiskCache.Stored] = [:]
-        for (key, fact) in facts {
-            guard let name = key.diskName, let at = fetchedAt[key], case .website(let url) = fact else { continue }
-            stored[name] = DiskCache.Stored(value: url?.absoluteString, fetchedAt: at)
+        let entries = facts.compactMap { key, fact -> DiskCache.Entry? in
+            guard key.persists, let at = fetchedAt[key] else { return nil }
+            let stable: DiskCache.Stable? = switch fact {
+            case .website(let url): .website(url)
+            case .recording(let recording): .recording(recording)
+            default: nil
+            }
+            return stable.map { DiskCache.Entry(key: key, fact: $0, fetchedAt: at) }
         }
-        disk.save(stored)
+        disk.save(entries)
     }
 }
 
 /// The disk part of the store: one JSON file in ~/.cache/skala. The folder is
 /// marked as excluded from backups, because Time Machine does not skip ~/.cache.
+/// A file in an older format reads as empty; Skala then finds its facts again.
 nonisolated struct DiskCache: Sendable {
-    struct Stored: Codable, Equatable, Sendable {
-        var value: String?
+    /// One stable fact on disk.
+    struct Entry: Codable, Equatable, Sendable {
+        var key: Key
+        var fact: Stable
         var fetchedAt: Date
+    }
+
+    /// The kinds of facts that persist (A2).
+    enum Stable: Codable, Equatable, Sendable {
+        case website(URL?)
+        case recording(Recording?)
     }
 
     let directory: URL
     var file: URL { directory.appending(path: "facts.json") }
 
-    func load() -> [String: Stored] {
-        guard let data = try? Data(contentsOf: file) else { return [:] }
-        return (try? Self.decoder.decode([String: Stored].self, from: data)) ?? [:]
+    func load() -> [Entry] {
+        guard let data = try? Data(contentsOf: file) else { return [] }
+        return (try? Self.decoder.decode([Entry].self, from: data)) ?? []
     }
 
-    func save(_ facts: [String: Stored]) {
+    func save(_ facts: [Entry]) {
         do {
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
             var folder = directory

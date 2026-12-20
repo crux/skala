@@ -53,6 +53,14 @@ Skala reloads the file when you save it.
 
 The order in the file is the order in the menu.
 
+## Track information
+
+Most streams send only a line of text, the ICY title: often the show, a slogan or a headline. For four ARD stations Skala reads ARD's own programme service instead: radioeins, Inforadio, Deutschlandfunk and Deutschlandfunk Nova. The menu, Control Center and the window then show the artist, the title and the cover of the track. In the window, **Now Playing** lists the tracks of the last hour.
+
+Skala asks the service again when a track ends. Between songs it keeps the show on screen, so a weather or traffic clip does not replace it. One minute after a song ends, while the host talks, the show replaces the song. The service is not documented; if it changes, Skala falls back to the ICY title.
+
+When a source knows a track but has no cover for it (DLF Nova, for example, has a placeholder picture for almost every song), Skala looks the track up by artist and title in music catalogues: first Apple's iTunes Search, then Deezer, then MusicBrainz with the Cover Art Archive. All three are free and need no account. A cover counts only when the artist and the title match; Skala shows no cover rather than a wrong one. A plain title line such as ByteFM's `Serge Chaloff - Thanks For The Memory` becomes artist, title and cover in the same way, but only when a catalogue knows the recording. A show name with a dash stays as the station sent it. Skala keeps what it found, and that a catalogue does not know a track, in `~/.cache/skala` for 30 days.
+
 ## Groups
 
 A group shows as a submenu. A static group holds stations and other groups:

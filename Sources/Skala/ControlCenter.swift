@@ -84,7 +84,9 @@ final class ControlCenter {
             info[MPNowPlayingInfoPropertyElapsedPlaybackTime] = player.currentPosition()
             info[MPNowPlayingInfoPropertyPlaybackRate] = player.state == .playing ? 1.0 : 0.0
         }
-        info[MPMediaItemPropertyArtwork] = Self.mediaArtwork(artwork(for: player.nowPlaying?.artwork))
+        // A track without a cover of its own asks the music catalogues for one.
+        if let key = Key.recording(of: player.nowPlaying) { self.info.need(key, priority: .playing) }
+        info[MPMediaItemPropertyArtwork] = Self.mediaArtwork(artwork(for: self.info.cover(of: player.nowPlaying)))
         center.nowPlayingInfo = info
         // Paused, not stopped: the play key then still reaches Skala.
         center.playbackState = switch player.state {

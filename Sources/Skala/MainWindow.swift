@@ -70,12 +70,21 @@ struct MainView: View {
                     ChannelList(title: path.components(separatedBy: "/").last ?? path, player: player,
                                 channels: channels(at: path), problem: problem(at: path))
                 default:
-                    ContentList(player: player)
+                    ContentList(player: player, info: info)
                 }
                 Divider()
                 NowPlayingBar(player: player, info: info, allStations: stations.stations + lists.allStations)
             }
         }
+        .onChange(of: player.station?.url) { _, playing in followPlayback(to: playing) }
+    }
+
+    /// When another channel starts, from the sidebar, the menu or a key, the
+    /// middle shows Now Playing again. A channel picked inside the group on
+    /// screen, such as another Daily article, keeps the group.
+    private func followPlayback(to playing: URL?) {
+        guard case .group(let path)? = selection, let playing else { return }
+        if !channels(at: path).contains(where: { $0.url == playing }) { selection = .nowPlaying }
     }
 
     private func channels(at path: String) -> [Station] {
@@ -229,16 +238,12 @@ struct ChannelList: View {
 /// of a Daily article, read-only with heard marks. A click jumps there.
 struct ContentList: View {
     let player: Player
+    let info: InfoStore
 
     var body: some View {
         if let station = player.station, player.state != .stopped {
             if player.contents.isEmpty {
-                VStack(spacing: 8) {
-                    Text(station.name).font(.title2)
-                    Text(player.title ?? "Live stream").foregroundStyle(.secondary)
-                    Text("A live stream has no track list.").font(.caption).foregroundStyle(.tertiary)
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                LiveTrackList(player: player, info: info, station: station)
             } else {
                 ScrollViewReader { proxy in
                     List {
@@ -311,7 +316,7 @@ struct NowPlayingBar: View {
 
     @ViewBuilder
     private var artwork: some View {
-        if let url = player.nowPlaying?.artwork {
+        if let url = info.cover(of: player.nowPlaying) {
             StoreImage(info: info, url: url)
         } else {
             Image(nsImage: NSApp.applicationIconImage).resizable()
@@ -401,5 +406,94 @@ struct StoreImage: View {
             info.need(.image(new), priority: .visible, owner: owner)
         }
         .onDisappear { info.release(.image(url), owner: owner) }
+    }
+}
+
+/// For a live station: the tracks it played recently, newest first, when a
+/// provider knows them (ARD). The list is a need of its own: the view posts it
+/// while visible, again at each new track, and withdraws it when it goes away.
+struct LiveTrackList: View {
+    let player: Player
+    let info: InfoStore
+    let station: Station
+    @State private var owner = UUID()
+
+    private var key: Key { .recentTracks(station.url) }
+
+    var body: some View {
+        Group {
+            if let tracks = info.recentTracks(station.url), !tracks.isEmpty {
+                List {
+                    Section("\(station.name) – played recently") {
+                        ForEach(Array(tracks.enumerated()), id: \.offset) { index, track in
+                            row(track, current: index == 0 && track.line == player.nowPlaying?.line)
+                        }
+                    }
+                }
+            } else {
+                VStack(spacing: 8) {
+                    Text(station.name).font(.title2)
+                    Text(player.title ?? "Live stream").foregroundStyle(.secondary)
+                    Text(info.canProvide(key) ? "Loading the recent tracks …" : "This live stream has no track list.")
+                        .font(.caption).foregroundStyle(.tertiary)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+        }
+        .onAppear(perform: ask)
+        .onChange(of: player.nowPlaying) { ask() }
+        .onDisappear { info.release(key, owner: owner) }
+    }
+
+    private func ask() {
+        guard info.canProvide(key) else { return }
+        info.need(key, priority: .visible, owner: owner)
+    }
+
+    private func row(_ track: NowPlaying, current: Bool) -> some View {
+        HStack(spacing: 10) {
+            Group {
+                TrackCover(info: info, track: track)
+            }
+            .frame(width: 34, height: 34)
+            .clipShape(RoundedRectangle(cornerRadius: 4))
+            VStack(alignment: .leading, spacing: 1) {
+                Text(track.text).lineLimit(1).fontWeight(current ? .semibold : .regular)
+                if let artist = track.artist { Text(artist).font(.caption).foregroundStyle(.secondary).lineLimit(1) }
+            }
+            Spacer()
+            if current { Image(systemName: "speaker.wave.2.fill").foregroundStyle(.tint) }
+            if let start = track.start {
+                Text(start.formatted(date: .omitted, time: .shortened)).font(.caption).foregroundStyle(.secondary).monospacedDigit()
+            }
+        }
+        .padding(.vertical, 2)
+    }
+}
+
+/// The cover of a track in a list: its own, else the one a catalogue found.
+/// While the row is visible it posts the catalogue need, and it withdraws the
+/// need when the row goes away (A3).
+struct TrackCover: View {
+    let info: InfoStore
+    let track: NowPlaying
+    @State private var owner = UUID()
+
+    var body: some View {
+        Group {
+            if let url = info.cover(of: track) { StoreImage(info: info, url: url) } else { Color.secondary.opacity(0.15) }
+        }
+        .onAppear { ask(track) }
+        .onChange(of: track) { old, new in
+            if let key = Key.recording(of: old) { info.release(key, owner: owner) }
+            ask(new)
+        }
+        .onDisappear {
+            if let key = Key.recording(of: track) { info.release(key, owner: owner) }
+        }
+    }
+
+    private func ask(_ track: NowPlaying) {
+        if let key = Key.recording(of: track) { info.need(key, priority: .visible, owner: owner) }
     }
 }

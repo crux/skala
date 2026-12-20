@@ -8,18 +8,37 @@ import Foundation
 // displays observe. Displays and providers know nothing of each other.
 
 /// What a display can ask for: a subject together with one facet of it.
-nonisolated enum Key: Hashable, Sendable {
+nonisolated enum Key: Hashable, Sendable, Codable {
     /// The image behind a URL, for example the album art of a track.
     case image(URL)
     /// The website of a station, by its stream URL.
     case website(URL)
     /// The channels of a dynamic group's source.
     case channels(source: URL, exclude: [String])
+    /// What plays on a live station now, by its stream URL. A live need: while
+    /// the station plays, the store asks again whenever the fact expires.
+    case nowPlaying(URL)
+    /// The tracks a live station played recently, newest first.
+    case recentTracks(URL)
+    /// A recording as the music catalogues know it, by artist and title: for a
+    /// track whose source gives no cover of its own.
+    case recording(artist: String, title: String)
 
-    /// The host that the providers contact, for the limit per host (A3).
+    /// The catalogue need for a value: a track with an artist and without a
+    /// cover, or a title line that may be "Artist - Title" (A6).
+    static func recording(of value: NowPlaying?) -> Key? {
+        guard let value, value.artwork == nil else { return nil }
+        if value.kind == .track, let artist = value.artist { return .recording(artist: artist, title: value.text) }
+        if let guess = value.guess { return .recording(artist: guess.artist, title: guess.title) }
+        return nil
+    }
+
+    /// The host of the subject. A provider can name another host that it contacts.
     var host: String {
         switch self {
-        case .image(let url), .website(let url), .channels(let url, _): url.host()?.lowercased() ?? ""
+        case .image(let url), .website(let url), .channels(let url, _), .nowPlaying(let url), .recentTracks(let url):
+            url.host()?.lowercased() ?? ""
+        case .recording: ""
         }
     }
 
@@ -29,23 +48,20 @@ nonisolated enum Key: Hashable, Sendable {
         case .image: nil
         case .website: 30 * 24 * 3600
         case .channels: 3600
+        // A fact about what plays usually brings its own expiry (Fact.expiry).
+        case .nowPlaying: 30
+        case .recentTracks: 60
+        case .recording: 30 * 24 * 3600
         }
     }
 
-    /// Stable facts go to the disk cache (A2); facts about tracks stay in memory.
-    /// Album art is track media, so images stay in memory for now.
+    /// Stable facts go to the disk cache (A2); facts about what plays now stay
+    /// in memory. A recording is stable: its album and cover do not change.
+    /// Images stay in memory for now.
     var persists: Bool {
         switch self {
-        case .website: true
-        case .image, .channels: false
-        }
-    }
-
-    /// The name under which the disk cache keeps the fact.
-    var diskName: String? {
-        switch self {
-        case .website(let url): "website \(url.absoluteString)"
-        case .image, .channels: nil
+        case .website, .recording: true
+        case .image, .channels, .nowPlaying, .recentTracks: false
         }
     }
 }
@@ -56,6 +72,16 @@ nonisolated enum Fact: Equatable, Sendable {
     /// Nil: the station names no website. That is a fact too, and it stops the asking.
     case website(URL?)
     case channels([Station])
+    /// What plays now, valid until the given time (for music: the end of the track).
+    case nowPlaying(NowPlaying, until: Date)
+    case tracks([NowPlaying])
+    /// Nil: no catalogue knows the track. That is a fact too, and it stops the asking.
+    case recording(Recording?)
+
+    /// The provider's own expiry, before Key.maxAge.
+    var expiry: Date? {
+        if case .nowPlaying(_, let until) = self { until } else { nil }
+    }
 }
 
 /// The order in which the queue works needs off (A3): what is visible first.
@@ -71,10 +97,16 @@ nonisolated enum Priority: Int, Comparable, Sendable {
 nonisolated protocol Provider: Sendable {
     func provides(_ key: Key) -> Bool
     func fetch(_ key: Key) async throws -> Fact
+    /// The host that the provider contacts for this key, for the limit per host (A3).
+    func host(for key: Key) -> String
+}
+
+nonisolated extension Provider {
+    func host(for key: Key) -> String { key.host }
 }
 
 nonisolated enum Providers {
-    static let all: [any Provider] = [ImageProvider(), WebsiteProvider(), ChannelsProvider()]
+    static let all: [any Provider] = [ImageProvider(), WebsiteProvider(), ChannelsProvider(), ARDProvider(), RecordingProvider()]
 }
 
 /// Loads image data from its URL.

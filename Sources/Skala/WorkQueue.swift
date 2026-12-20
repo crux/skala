@@ -49,6 +49,15 @@ final class WorkQueue {
         pump()
     }
 
+    func canProvide(_ key: Key) -> Bool {
+        providers.contains { $0.provides(key) }
+    }
+
+    /// The host that the provider for this key contacts, for the limit per host.
+    private func host(of key: Key) -> String {
+        providers.first { $0.provides(key) }?.host(for: key) ?? key.host
+    }
+
     func release(_ key: Key, owner: UUID) {
         guard var job = pending[key] else { return }
         job.owners.remove(owner)
@@ -62,7 +71,7 @@ final class WorkQueue {
             .sorted { ($0.value.priority, $0.value.order) < ($1.value.priority, $1.value.order) }
         for (key, _) in ready {
             guard running.count < maxRunning else { break }
-            guard perHost[key.host, default: 0] < maxPerHost else { continue }
+            guard perHost[host(of: key), default: 0] < maxPerHost else { continue }
             start(key)
         }
     }
@@ -74,7 +83,7 @@ final class WorkQueue {
             return
         }
         running.insert(key)
-        perHost[key.host, default: 0] += 1
+        perHost[host(of: key), default: 0] += 1
         Task { [weak self] in
             let result: Result<Fact, any Error>
             do {
@@ -88,7 +97,7 @@ final class WorkQueue {
 
     private func finish(_ key: Key, job: Job, result: Result<Fact, any Error>) {
         running.remove(key)
-        perHost[key.host, default: 1] -= 1
+        perHost[host(of: key), default: 1] -= 1
         switch result {
         case .success(let fact):
             store?.put(key, fact)

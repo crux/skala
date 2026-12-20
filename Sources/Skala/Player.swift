@@ -19,8 +19,8 @@ final class Player {
     }
 
     private(set) var station: Station?
-    /// What the adapter made of the stream's signals, or the current track of a show.
-    private(set) var nowPlaying: NowPlaying?
+    /// What the stream itself says: the ICY title, or the track of an on-demand timeline.
+    private(set) var streamValue: NowPlaying?
     /// The page of the on-demand item that plays, for example a show page.
     private(set) var page: URL?
     private(set) var state: State = .stopped
@@ -50,6 +50,21 @@ final class Player {
     /// One line for the menu and for Copy Title.
     var title: String? { nowPlaying?.line }
 
+    /// What the screens show. For a live station a provider's fact wins when
+    /// there is one (the ARD programme service): artist, title and cover instead
+    /// of a raw ICY line. Otherwise the stream's own value.
+    var nowPlaying: NowPlaying? {
+        if !isOnDemand, state != .stopped, let station, let live = info.nowPlaying(station.url) { return live }
+        return confirmed(streamValue)
+    }
+
+    /// A title line read as "Artist - Title" becomes a track with cover when a
+    /// catalogue knows the recording; else it stays as the station sent it (A6).
+    private func confirmed(_ value: NowPlaying?) -> NowPlaying? {
+        guard let value, let guess = value.guess, let recording = info.recording(of: value) else { return value }
+        return NowPlaying(kind: .track, text: guess.title, artist: guess.artist, artwork: recording.artwork, start: value.start)
+    }
+
     @ObservationIgnored private var adapter: any Adapter = ICYAdapter()
     @ObservationIgnored private var playable: Playable?
     /// Counts starts and stops, so that a late resolve result for an earlier start is dropped.
@@ -57,6 +72,8 @@ final class Player {
     @ObservationIgnored private var resolveTask: Task<Void, Never>?
     /// The store of facts. The player asks it for the station's website.
     @ObservationIgnored private let info: InfoStore
+    /// The live need of the playing station, while a provider can fill it.
+    @ObservationIgnored private var watching: Key?
     /// A seek that waits until the new item is ready to play.
     @ObservationIgnored private var pendingSeek: TimeInterval?
     /// True while a seek runs. The clock ticks still report the old position then.
@@ -109,7 +126,7 @@ final class Player {
 
     func play(_ station: Station) {
         savePosition()
-        nowPlaying = nil
+        streamValue = nil
         notice = nil
         history = []
         clearShow()
@@ -118,11 +135,13 @@ final class Player {
         UserDefaults.standard.set(station.url.absoluteString, forKey: Self.lastStationKey)
         retries = 0
         info.need(.website(station.url), priority: .playing)
+        watchNowPlaying(of: station)
         start()
     }
 
     func stop() {
         log.info("stop")
+        watchNowPlaying(of: nil)
         savePosition()
         generation += 1
         resolveTask?.cancel()
@@ -130,7 +149,7 @@ final class Player {
         detachItem()
         player.replaceCurrentItem(with: nil)
         state = .stopped
-        nowPlaying = nil
+        streamValue = nil
         clearShow()
     }
 
@@ -179,7 +198,7 @@ final class Player {
             log.info("previous: back to \(previous, privacy: .public)")
             savePosition()
             PlaybackMemory.unmarkFinished(previous)
-            nowPlaying = nil
+            streamValue = nil
             clearShow()
             start()
         } else {
@@ -201,7 +220,7 @@ final class Player {
             savePosition()
             if let current = playable.id { history.append(current) }
             preferredItem = id
-            nowPlaying = nil
+            streamValue = nil
             clearShow()
             start()
         }
@@ -314,7 +333,7 @@ final class Player {
             showTitle = nil
             duration = nil
             position = 0
-            nowPlaying = nil
+            streamValue = nil
         }
         lastSaved = position
         updateSegment()
@@ -396,7 +415,7 @@ final class Player {
         PlaybackMemory.markFinished(id)
         history.append(id)
         clearShow()
-        nowPlaying = nil
+        streamValue = nil
         start()
     }
 
@@ -462,7 +481,7 @@ final class Player {
     private func updateSegment() {
         guard let playable, !playable.timeline.isEmpty else { return }
         let value = playable.segment(at: position)?.value
-        if value != nowPlaying { nowPlaying = value }
+        if value != streamValue { streamValue = value }
     }
 
     private func savePosition() {
@@ -477,7 +496,18 @@ final class Player {
         log.debug("stream title \(raw, privacy: .public)")
         // Nil from the adapter keeps the previous value on screen.
         guard let station, let value = adapter.nowPlaying(for: .icyTitle(raw), on: station) else { return }
-        nowPlaying = value
+        streamValue = value
+    }
+
+    /// Watches what plays on a live station, when a provider knows the station.
+    private func watchNowPlaying(of station: Station?) {
+        if let watching { info.unwatch(watching) }
+        watching = nil
+        guard let station else { return }
+        let key = Key.nowPlaying(station.url)
+        guard info.canProvide(key) else { return }
+        info.watch(key, priority: .playing)
+        watching = key
     }
 
     private func lastStation(in stations: [Station]) -> Station? {

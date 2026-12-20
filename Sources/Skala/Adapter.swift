@@ -146,6 +146,16 @@ nonisolated struct NowPlaying: Equatable, Sendable {
     var artist: String? = nil
     var artwork: URL? = nil
     var link: URL? = nil
+    /// When it started, for a list of recent tracks.
+    var start: Date? = nil
+    /// A plain title line read as artist and title. It becomes a track only
+    /// when a music catalogue knows the recording (A6).
+    var guess: Guess? = nil
+
+    struct Guess: Equatable, Sendable {
+        let artist: String
+        let title: String
+    }
 
     /// One line for the menu and for Copy Title.
     var line: String {
