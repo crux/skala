@@ -17,7 +17,8 @@ struct TrackCardTests {
     }
 
     @Test func theLineSaysWhereAndWhenItPlayed() throws {
-        let start = try #require(ARDProvider.date("2026-12-20T12:54:00+0100"))
+        // Today: the line shows the time only (an older date also shows the day; see LikesTests).
+        let start = try #require(Calendar.current.date(bySettingHour: 0, minute: 54, second: 0, of: Date()))
         let time = start.formatted(date: .omitted, time: .shortened)
         #expect(Played(station: "ByteFM", start: start, now: true).line == "Playing on ByteFM since \(time)")
         #expect(Played(station: "ByteFM", start: start, end: start.addingTimeInterval(720)).line == "Heard on ByteFM, \(time), for 12 min")

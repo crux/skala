@@ -39,7 +39,11 @@ nonisolated struct DailyAdapter: Adapter {
         }
     }
 
-    private func resolve(_ station: Station, preferred: String?) async throws -> Playable {
+    func resolveFromStart(_ station: Station) async throws -> Playable {
+        try await resolve(station, preferred: nil, fromStart: true)
+    }
+
+    private func resolve(_ station: Station, preferred: String?, fromStart: Bool = false) async throws -> Playable {
         guard let form = Self.form(of: station.url) else { throw AdapterError.nothingToPlay(Self.source) }
         let articles: [URL]
         switch form {
@@ -54,7 +58,7 @@ nonisolated struct DailyAdapter: Adapter {
             let html = try await BandcampAdapter.fetch(article, source: Self.source)
             let entries = try Self.entries(in: html)
             anyMusic = anyMusic || !entries.isEmpty
-            if let entry = Self.pick(entries, preferring: preferred, isFinished: PlaybackMemory.isFinished) {
+            if let entry = Self.pick(entries, preferring: preferred, fromStart: fromStart, isFinished: PlaybackMemory.isFinished) {
                 let playable = try Self.playable(entry, of: entries, article: article, title: Self.title(in: html))
                 Self.log.info("\(playable.id ?? "-", privacy: .public) \(playable.title ?? "-", privacy: .public)")
                 return playable
@@ -162,9 +166,12 @@ nonisolated struct DailyAdapter: Adapter {
     }
 
     /// With a preferred item: that item, if this article holds it, heard or not.
-    /// Without: the first unheard entry in article order.
-    static func pick(_ entries: [AlbumPick], preferring preferred: String?, isFinished: (String) -> Bool) -> AlbumPick? {
+    /// From the start: the first entry, heard or not. Otherwise the first unheard
+    /// entry in article order.
+    static func pick(_ entries: [AlbumPick], preferring preferred: String?, fromStart: Bool = false,
+                     isFinished: (String) -> Bool) -> AlbumPick? {
         if let preferred { return entries.first { id(of: $0.track.trackId) == preferred } }
+        if fromStart { return entries.first }
         return entries.first { !isFinished(id(of: $0.track.trackId)) }
     }
 

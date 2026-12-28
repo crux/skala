@@ -51,6 +51,8 @@ struct BandcampTests {
         #expect(BandcampAdapter.pick(items, isFinished: { $0 == "bandcamp:3" })?.itemId == 2)
         // All heard: no pick, the channel stops (D8) instead of looping.
         #expect(BandcampAdapter.pick(items, isFinished: { _ in true }) == nil)
+        // Play Again from the Start: the newest show, heard or not.
+        #expect(BandcampAdapter.pick(items, fromStart: true, isFinished: { _ in true })?.itemId == 3)
     }
 
     @Test func allHeardEndsTheChannelOtherErrorsRetry() {

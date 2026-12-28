@@ -26,6 +26,18 @@ struct ContentList: View {
                     }
                 }
             }
+        } else if let station = player.station, player.allHeard {
+            // D8: the channel stopped because everything is heard. It starts over only on request.
+            VStack(spacing: 10) {
+                Text(station.name).font(.title2).multilineTextAlignment(.center)
+                Text("All heard.").foregroundStyle(.secondary)
+                Button("Play Again from the Start") { player.playAgainFromStart() }
+                    .buttonStyle(.borderedProminent)
+                Text("Plays the newest article or show again, with its heard marks cleared. A click on an album in the list then plays that one.")
+                    .font(.caption).foregroundStyle(.tertiary).multilineTextAlignment(.center).frame(maxWidth: 360)
+            }
+            .padding()
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
             Text("Nothing plays. Choose a station or a group.")
                 .foregroundStyle(.secondary)

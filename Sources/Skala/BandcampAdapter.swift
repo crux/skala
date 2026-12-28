@@ -20,8 +20,17 @@ nonisolated struct BandcampAdapter: Adapter {
     func matches(_ url: URL) -> Bool { Self.series(of: url) != nil }
 
     func resolve(_ station: Station) async throws -> Playable {
+        try await resolve(station, fromStart: false)
+    }
+
+    /// The newest show, heard or not.
+    func resolveFromStart(_ station: Station) async throws -> Playable {
+        try await resolve(station, fromStart: true)
+    }
+
+    private func resolve(_ station: Station, fromStart: Bool) async throws -> Playable {
         let series = try Self.decode(SeriesPage.self, from: try await Self.fetch(station.url))
-        guard let show = Self.pick(series.appData.shows.items, isFinished: PlaybackMemory.isFinished) else {
+        guard let show = Self.pick(series.appData.shows.items, fromStart: fromStart, isFinished: PlaybackMemory.isFinished) else {
             throw series.appData.shows.items.isEmpty ? AdapterError.nothingToPlay(Self.source) : AdapterError.allHeard
         }
         guard let showURL = URL(string: show.itemUrl, relativeTo: Self.base)?.absoluteURL else {
@@ -72,8 +81,9 @@ nonisolated struct BandcampAdapter: Adapter {
 
     /// The newest show that is not finished. Nil when all are finished: the channel
     /// then stops with "all heard" (design note D8), it does not loop.
-    static func pick(_ items: [SeriesPage.Item], isFinished: (String) -> Bool) -> SeriesPage.Item? {
-        items.first { !isFinished(id(of: $0.itemId)) }
+    /// The newest unfinished show; from the start, the newest show.
+    static func pick(_ items: [SeriesPage.Item], fromStart: Bool = false, isFinished: (String) -> Bool) -> SeriesPage.Item? {
+        fromStart ? items.first : items.first { !isFinished(id(of: $0.itemId)) }
     }
 
     static func playable(_ show: ShowPage.Show, page: URL) throws -> Playable {

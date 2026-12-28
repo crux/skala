@@ -34,6 +34,9 @@ final class Player {
     private(set) var playheadJumps = 0
     /// Why the channel stopped by itself, for example "all heard". Cleared at the next play.
     private(set) var notice: String?
+    /// True when the channel stopped because everything is heard (D8). Then
+    /// "Play Again from the Start" is offered.
+    private(set) var allHeard = false
     /// What the current channel holds around this item, for the window (W3).
     private(set) var contents: [ContentItem] = []
     private(set) var isMuted = false
@@ -79,6 +82,8 @@ final class Player {
     @ObservationIgnored private var history: [String] = []
     /// The item the user chose in the window, for the next resolve.
     @ObservationIgnored private var preferredItem: String?
+    /// The next start begins at the channel's first item and clears its heard marks.
+    @ObservationIgnored private var fromStart = false
     @ObservationIgnored private var lastSaved: TimeInterval = 0
     @ObservationIgnored private let player = AVPlayer()
     @ObservationIgnored private let metadata = MetadataReceiver()
@@ -124,6 +129,7 @@ final class Player {
         savePosition()
         streamValue = nil
         notice = nil
+        allHeard = false
         history = []
         clearShow()
         self.station = station
@@ -200,6 +206,15 @@ final class Player {
         } else {
             seek(to: playable.restart(at: position))
         }
+    }
+
+    /// After "all heard": the channel starts over at its first item. The heard
+    /// marks of that item and of its content (the albums of the article) are
+    /// cleared, so the sampler goes on through them again.
+    func playAgainFromStart() {
+        guard let station else { return }
+        fromStart = true
+        play(station)
     }
 
     /// A click in the channel content of the window (W3): a track of the show is a
@@ -288,15 +303,20 @@ final class Player {
         let adapter = self.adapter
         let preferred = preferredItem
         preferredItem = nil
+        let startOver = fromStart
+        fromStart = false
         log.info("play \(station.name, privacy: .public) \(station.url.absoluteString, privacy: .public)")
 
         resolveTask = Task { [weak self] in
             do {
-                let playable = if let preferred {
+                let playable = if startOver {
+                    try await adapter.resolveFromStart(station)
+                } else if let preferred {
                     try await adapter.resolve(station, preferring: preferred)
                 } else {
                     try await adapter.resolve(station)
                 }
+                if startOver { Self.forget(playable) }
                 self?.attach(playable, generation: current)
             } catch is CancellationError {
                 return
@@ -305,11 +325,21 @@ final class Player {
                 self.log.info("\(station.name, privacy: .public): \(error.localizedDescription, privacy: .public)")
                 self.stop()
                 self.notice = error.localizedDescription
+                self.allHeard = error == .allHeard
             } catch {
                 guard let self, self.generation == current else { return }
                 self.streamFailed(error.localizedDescription)
             }
         }
+    }
+
+    /// Clears the heard marks and positions of an item and of the items it holds.
+    nonisolated private static func forget(_ playable: Playable) {
+        var ids = playable.id.map { [$0] } ?? []
+        for item in playable.contents {
+            if case .item(let id) = item.target { ids.append(id) }
+        }
+        for id in ids { PlaybackMemory.unmarkFinished(id) }
     }
 
     private func attach(_ playable: Playable, generation current: Int) {

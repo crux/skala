@@ -43,5 +43,8 @@ struct ContentTests {
         #expect(DailyAdapter.pick(entries, preferring: "bandcamp-track:1", isFinished: { _ in true })?.track.trackId == 1)
         #expect(DailyAdapter.pick(entries, preferring: "bandcamp-track:9", isFinished: { _ in false }) == nil)
         #expect(DailyAdapter.pick(entries, preferring: nil, isFinished: { $0 == "bandcamp-track:1" })?.track.trackId == 2)
+        // All heard stops the channel; Play Again from the Start takes the first album, heard or not.
+        #expect(DailyAdapter.pick(entries, preferring: nil, isFinished: { _ in true }) == nil)
+        #expect(DailyAdapter.pick(entries, preferring: nil, fromStart: true, isFinished: { _ in true })?.track.trackId == 1)
     }
 }

@@ -91,6 +91,7 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         let problem: String?
         let loginEnabled: Bool
         let liked: Bool
+        let allHeard: Bool
         let muted: Bool
     }
 
@@ -100,7 +101,7 @@ final class StatusMenu: NSObject, NSMenuDelegate {
             hasTitle: player.title != nil, website: player.website, link: player.nowPlaying?.link,
             station: player.station?.url, entries: stations.entries, lists: lists.lists,
             listProblems: lists.problems, problem: stations.problem, loginEnabled: loginItem.isEnabled,
-            liked: currentIsLiked, muted: player.isMuted)
+            liked: currentIsLiked, allHeard: player.allHeard, muted: player.isMuted)
     }
 
     /// The stations of the file and of the dynamic lists, for "Play" without a current station.
@@ -123,6 +124,9 @@ final class StatusMenu: NSObject, NSMenuDelegate {
             return item
         }
         let running = player.state != .stopped
+        if !running, player.allHeard {
+            add("Play Again from the Start") { [weak self] in self?.player.playAgainFromStart() }
+        }
         if let title = player.title, running {
             add("Copy Title", key: "c") { [weak self] in self?.copy(title) }
         }

@@ -88,6 +88,11 @@ struct MainView: View {
             }
         }
         .onChange(of: player.station?.url) { _, playing in followPlayback(to: playing) }
+        // "All heard" (D8): Now Playing offers Play Again from the Start, also
+        // when the channel was started from a group's list.
+        .onChange(of: player.allHeard) { _, heard in
+            if heard { selection = .nowPlaying }
+        }
     }
 
     /// When another channel starts, from the sidebar, the menu or a key, the

@@ -15,6 +15,11 @@ nonisolated protocol Adapter: Sendable {
     /// album of a Daily article, even if it is heard already (W3).
     func resolve(_ station: Station, preferring item: String) async throws -> Playable
 
+    /// The first item of the channel, heard or not: the newest show of a series,
+    /// the first album of the newest article. For "Play Again from the Start"
+    /// after "all heard" (D8: skala never loops by itself, only on request).
+    func resolveFromStart(_ station: Station) async throws -> Playable
+
     /// The website of the channel, for Open Website. It runs next to the
     /// playback, so a slow lookup does not delay the start.
     func website(for station: Station) async -> URL?
@@ -32,6 +37,7 @@ nonisolated protocol Adapter: Sendable {
 
 nonisolated extension Adapter {
     func resolve(_ station: Station, preferring item: String) async throws -> Playable { try await resolve(station) }
+    func resolveFromStart(_ station: Station) async throws -> Playable { try await resolve(station) }
     func website(for station: Station) async -> URL? { station.website }
     func lists(_ source: URL) -> Bool { false }
     func channels(in source: URL, exclude: [String]) async throws -> [Station] { [] }
