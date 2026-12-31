@@ -48,3 +48,16 @@ struct ContentTests {
         #expect(DailyAdapter.pick(entries, preferring: nil, fromStart: true, isFinished: { _ in true })?.track.trackId == 1)
     }
 }
+
+/// The preview of a channel names its kind and what Play does (B2).
+@MainActor
+struct ChannelPreviewTests {
+    @Test func thePreviewNamesTheKindOfChannel() throws {
+        func kind(_ text: String) throws -> String { ChannelPreview.kind(of: try #require(URL(string: text))) }
+        #expect(try kind("https://bandcamp.com/radio/the-hip-hop-show") == "Bandcamp Radio series")
+        #expect(try kind("https://daily.bandcamp.com/best-of-2026/the-best-albums-of-2026") == "Bandcamp Daily article")
+        #expect(try kind("https://daily.bandcamp.com/best-electronic") == "Bandcamp Daily section")
+        #expect(try kind("https://streams.byte.fm/live/mp3-128/") == "Live stream · streams.byte.fm")
+        #expect(ChannelPreview.note(for: try #require(URL(string: "https://bandcamp.com/radio/the-metal-show"))).hasPrefix("Play starts the newest show"))
+    }
+}

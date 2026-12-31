@@ -7,6 +7,9 @@ struct NowPlayingBar: View {
     let info: InfoStore
     let history: History
     let allStations: [Station]
+    /// The Now Playing column on the right (B1) and its switch.
+    let panelShown: Bool
+    let togglePanel: () -> Void
     @Environment(Likes.self) private var likes
     @State private var scrub: Double?
 
@@ -82,6 +85,9 @@ struct NowPlayingBar: View {
                 Image(systemName: player.isMuted ? "speaker.slash.fill" : "speaker.wave.2.fill")
             }
             .help(player.isMuted ? "Unmute" : "Mute")
+            Button(action: togglePanel) { Image(systemName: "sidebar.right") }
+                .keyboardShortcut("i", modifiers: [.command, .option])
+                .help(panelShown ? "Hide Now Playing (⌥⌘I)" : "Show Now Playing (⌥⌘I)")
         }
         .buttonStyle(.borderless)
         .padding(.top, 2)

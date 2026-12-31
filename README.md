@@ -176,8 +176,11 @@ Bandcamp has no official API. Skala reads the same page data that Bandcamp's web
 
 **Show Window…** (⌘1) in the menu opens the Skala window. While it is open, Skala has a Dock icon and is in Cmd-Tab. When you close it, Skala is a menu bar app again.
 
-- The sidebar has **Now Playing**, your stations and your groups. A station plays at a click. A group shows its channels in the middle; a click plays one.
-- **Now Playing** shows what the current channel holds: the tracks of a radio show, the albums of a Daily article, or what a live station played recently. A tick marks what you have heard. A click jumps there.
+The window has three columns: the sidebar, the middle for looking around, and **Now Playing** on the right. So you can browse while something plays.
+
+- The sidebar has **Liked**, your stations and your groups. A station plays at a click. A group shows its channels in the middle.
+- A click on a channel of a group shows it in the middle first: what it is, and what **Play** does. What plays now keeps playing. **Play**, the ▶ at the end of a row, a double click, or Return in the preview starts the channel. The arrow at the top leads back to the group.
+- **Now Playing** on the right shows what the current channel holds: the tracks of a radio show, the albums of a Daily article, or what a live station played recently. A tick marks what you have heard. A click jumps there. ⌥⌘I or the button at the right of the bar hides and shows the column. In a narrow window it hides by itself; the button then makes the window wider, so the column fits.
 - The bar at the bottom shows the cover, the titles, the position with a slider for Bandcamp channels, the controls with **Mute**, and the links.
 - A click on a cover opens the **track card**: the cover large, title and artist, album and year, where and when it played, and where the cover comes from. Its links open the track's own page (on Bandcamp, or in Apple Music for an iTunes match), search for it on Bandcamp, or copy it. **Not this track** tells Skala that a catalogue's cover belongs to another recording. Skala then shows none for this track. A double click on a cover opens the track's page straight away.
 
